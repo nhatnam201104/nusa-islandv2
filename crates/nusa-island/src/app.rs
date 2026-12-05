@@ -1,0 +1,217 @@
+//! Điều phối: đọc tin từ stdin trên main loop GLib, cập nhật `Model`, gửi tin ra stdout,
+//! đồng bộ cửa sổ. Stdin đóng (extension chết) hoặc stdout gãy thì thoát, không để tiến trình mồ côi.
+
+use std::cell::{Cell, OnceCell, RefCell};
+use std::io::Write;
+use std::os::fd::AsFd;
+use std::path::{Path, PathBuf};
+use std::rc::{Rc, Weak};
+use std::time::Duration;
+
+use gtk::prelude::*;
+use gtk::{gio, glib, graphene, gsk};
+
+use crate::model::{Mode, Model};
+use crate::notch::{NotchWindow, PointerHooks, StageHooks};
+use crate::protocol::{self, Outbound};
+
+const APP_ID: &str = "io.github.nhatnam201104.NusaIsland";
+/// Chuột rời panel mở rộng bao lâu thì thu gọn (spike, khớp video).
+const COLLAPSE_AFTER_LEAVE: Duration = Duration::from_millis(400);
+/// Chỉ dùng khi phát triển: chụp cửa sổ ra PNG mỗi lần animation dừng hẳn.
+const SNAPSHOT_DIR_ENV: &str = "NUSA_SNAPSHOT_DIR";
+
+pub fn run() -> glib::ExitCode {
+    let app = gtk::Application::builder()
+        .application_id(APP_ID)
+        // Extension có thể spawn lại khi bản cũ chưa thoát hẳn: không gộp vào instance cũ qua D-Bus.
+        .flags(gio::ApplicationFlags::NON_UNIQUE)
+        .build();
+    app.connect_activate(activate);
+    // Không chuyển argv cho GTK: tham số do extension quản lý, GTK không được từ chối chúng.
+    app.run_with_args::<&str>(&[])
+}
+
+struct Controller {
+    app: gtk::Application,
+    model: Cell<Model>,
+    window: OnceCell<NotchWindow>,
+    leave_timer: RefCell<Option<glib::SourceId>>,
+    snapshots: Option<Snapshots>,
+}
+
+struct Snapshots {
+    dir: PathBuf,
+    count: Cell<u32>,
+}
+
+fn activate(app: &gtk::Application) {
+    let snapshots = std::env::var_os(SNAPSHOT_DIR_ENV).map(|dir| Snapshots {
+        dir: PathBuf::from(dir),
+        count: Cell::new(0),
+    });
+    let ctl = Rc::new(Controller {
+        app: app.clone(),
+        model: Cell::new(Model::new()),
+        window: OnceCell::new(),
+        leave_timer: RefCell::new(None),
+        snapshots,
+    });
+    let window = NotchWindow::new(app, stage_hooks(&ctl), pointer_hooks(&ctl));
+    window.present();
+    if ctl.window.set(window).is_err() {
+        unreachable!("window is set once in activate");
+    }
+    // Tác vụ đọc stdin giữ Controller sống tới khi stdin đóng. Hook của cửa sổ chỉ giữ Weak
+    // để không tạo vòng tham chiếu window → hook → controller → window.
+    spawn_stdin_reader(ctl);
+}
+
+fn stage_hooks(ctl: &Rc<Controller>) -> StageHooks {
+    let (send, rest) = (Rc::downgrade(ctl), Rc::downgrade(ctl));
+    StageHooks {
+        on_send: Box::new(move |msg| with(&send, |c| c.send(&msg))),
+        on_rest: Box::new(move || with(&rest, |c| c.snapshot_later())),
+    }
+}
+
+fn pointer_hooks(ctl: &Rc<Controller>) -> PointerHooks {
+    let (click, enter, leave) = (Rc::downgrade(ctl), Rc::downgrade(ctl), Rc::downgrade(ctl));
+    PointerHooks {
+        on_click: Box::new(move || with(&click, |c| c.dispatch(Model::click))),
+        on_enter: Box::new(move || with(&enter, |c| c.cancel_leave_timer())),
+        on_leave: Box::new(move || with(&leave, |c| c.start_leave_timer(Rc::downgrade(c)))),
+    }
+}
+
+fn with(ctl: &Weak<Controller>, f: impl FnOnce(&Rc<Controller>)) {
+    if let Some(ctl) = ctl.upgrade() {
+        f(&ctl);
+    }
+}
+
+impl Controller {
+    fn window(&self) -> Option<&NotchWindow> {
+        self.window.get()
+    }
+
+    fn dispatch(&self, step: impl FnOnce(Model) -> (Model, Vec<Outbound>)) {
+        let (model, out) = step(self.model.get());
+        self.model.set(model);
+        for msg in &out {
+            self.send(msg);
+        }
+        if let Some(window) = self.window() {
+            window.apply(&model);
+        }
+    }
+
+    fn send(&self, msg: &Outbound) {
+        let mut stdout = std::io::stdout().lock();
+        let written = stdout.write_all(protocol::encode_line(msg).as_bytes());
+        if let Err(e) = written.and_then(|()| stdout.flush()) {
+            eprintln!("nusa-island: stdout closed ({e}), quitting");
+            self.app.quit();
+        }
+    }
+
+    fn start_leave_timer(&self, weak: Weak<Controller>) {
+        self.cancel_leave_timer();
+        if !matches!(self.model.get().mode(), Mode::Expanded(_)) {
+            return;
+        }
+        let id = glib::timeout_add_local_once(COLLAPSE_AFTER_LEAVE, move || {
+            with(&weak, |c| {
+                // Timer đã chạy: chỉ quên id, gỡ lại sẽ lỗi.
+                c.leave_timer.take();
+                c.dispatch(Model::collapse_after_leave);
+            });
+        });
+        self.leave_timer.replace(Some(id));
+    }
+
+    fn cancel_leave_timer(&self) {
+        if let Some(id) = self.leave_timer.take() {
+            id.remove();
+        }
+    }
+
+    fn handle_line(&self, line: &str) {
+        match protocol::parse_line(line) {
+            Ok(msg) => self.dispatch(|m| m.handle(&msg)),
+            Err(e) => eprintln!("nusa-island: ignoring line: {e}"),
+        }
+    }
+
+    /// Chụp ở lượt idle sau, khi khung cuối đã được vẽ.
+    fn snapshot_later(self: &Rc<Self>) {
+        if self.snapshots.is_none() {
+            return;
+        }
+        let weak = Rc::downgrade(self);
+        glib::idle_add_local_once(move || with(&weak, |c| c.save_snapshot()));
+    }
+
+    fn save_snapshot(&self) {
+        let (Some(shots), Some(window)) = (&self.snapshots, self.window()) else {
+            return;
+        };
+        let n = shots.count.get() + 1;
+        shots.count.set(n);
+        let path = shots
+            .dir
+            .join(format!("{n:03}-{}.png", self.model.get().mode().name()));
+        match render_to_png(window.window(), &path) {
+            Ok(()) => eprintln!("nusa-island: snapshot {}", path.display()),
+            Err(e) => eprintln!("nusa-island: snapshot {} failed: {e}", path.display()),
+        }
+    }
+}
+
+fn spawn_stdin_reader(ctl: Rc<Controller>) {
+    let fd = match std::io::stdin().as_fd().try_clone_to_owned() {
+        Ok(fd) => fd,
+        Err(e) => {
+            eprintln!("nusa-island: cannot read stdin: {e}");
+            ctl.app.quit();
+            return;
+        }
+    };
+    let lines = gio::DataInputStream::new(&gio_unix::InputStream::take_fd(fd));
+    glib::spawn_future_local(async move {
+        loop {
+            match lines.read_line_utf8_future(glib::Priority::DEFAULT).await {
+                Ok(Some(line)) => ctl.handle_line(&line),
+                Ok(None) => {
+                    eprintln!("nusa-island: stdin closed, quitting");
+                    break;
+                }
+                Err(e) => {
+                    eprintln!("nusa-island: stdin read failed ({e}), quitting");
+                    break;
+                }
+            }
+        }
+        ctl.app.quit();
+    });
+}
+
+/// Vẽ lại cửa sổ (gồm cả nền CSS của theme, nếu còn) ra PNG có kênh alpha.
+fn render_to_png(window: &gtk::ApplicationWindow, path: &Path) -> Result<(), String> {
+    let (w, h) = (window.width(), window.height());
+    let paintable = gtk::WidgetPaintable::new(Some(window));
+    let snapshot = gtk::Snapshot::new();
+    paintable.snapshot(&snapshot, f64::from(w), f64::from(h));
+    // Không có node nào nghĩa là cửa sổ hoàn toàn trong suốt (ẩn hẳn, không nền theme).
+    let node = snapshot
+        .to_node()
+        .ok_or("window draws nothing (fully transparent)")?;
+    let renderer = gsk::CairoRenderer::new();
+    renderer
+        .realize_for_display(&WidgetExt::display(window))
+        .map_err(|e| e.to_string())?;
+    let viewport = graphene::Rect::new(0.0, 0.0, w as f32, h as f32);
+    let texture = renderer.render_texture(&node, Some(&viewport));
+    renderer.unrealize();
+    texture.save_to_png(path).map_err(|e| e.to_string())
+}

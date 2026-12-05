@@ -1,0 +1,243 @@
+use super::*;
+use crate::metrics::{TABBAR_GAP, TABBAR_HEIGHT, TABBAR_WIDTH, View};
+use crate::protocol::{DockSize, Inbound, LogLevel, Monitor, OpenReason, Outbound, RevealReason};
+use crate::shape::Outline;
+
+fn hello(proto: u32) -> Inbound {
+    Inbound::Hello {
+        proto,
+        monitor: Monitor {
+            w: 1920,
+            h: 1080,
+            scale: 1.0,
+            refresh: 144.0,
+        },
+    }
+}
+
+fn state(expanded: bool, view: &str) -> Outbound {
+    Outbound::State {
+        expanded,
+        view: view.to_owned(),
+    }
+}
+
+fn run(model: Model, msgs: &[Inbound]) -> (Model, Vec<Outbound>) {
+    msgs.iter().fold((model, Vec::new()), |(m, mut out), msg| {
+        let (next, sent) = m.handle(msg);
+        out.extend(sent);
+        (next, out)
+    })
+}
+
+const OPEN: Inbound = Inbound::Open {
+    reason: OpenReason::Click,
+};
+const CLOSE: Inbound = Inbound::Close {
+    reason: OpenReason::Click,
+};
+const TOGGLE: Inbound = Inbound::Toggle {
+    reason: OpenReason::Key,
+};
+const REVEAL: Inbound = Inbound::Reveal {
+    on: true,
+    reason: RevealReason::Edge,
+};
+const CONCEAL: Inbound = Inbound::Reveal {
+    on: false,
+    reason: RevealReason::Edge,
+};
+
+#[test]
+fn starts_hidden_and_visible_with_no_input() {
+    let m = Model::new();
+    assert_eq!(m.mode(), Mode::Hidden);
+    assert!(m.is_visible());
+    assert!(m.input_rects().is_empty());
+    assert!(!m.target_outline().is_drawable());
+}
+
+#[test]
+fn hello_with_supported_proto_replies_ready() {
+    let (_, out) = Model::new().handle(&hello(1));
+    assert_eq!(
+        out,
+        vec![Outbound::Ready {
+            proto: 1,
+            version: env!("CARGO_PKG_VERSION").to_owned()
+        }]
+    );
+}
+
+#[test]
+fn hello_with_unsupported_proto_logs_error() {
+    let (_, out) = Model::new().handle(&hello(9));
+    assert!(
+        matches!(&out[..], [Outbound::Log { level: LogLevel::Error, msg }] if msg.contains('9'))
+    );
+}
+
+#[test]
+fn reveal_shows_collapsed_and_conceal_hides_again() {
+    let (m, out) = run(Model::new(), &[REVEAL]);
+    assert_eq!(m.mode(), Mode::Collapsed);
+    assert_eq!(out, vec![state(false, "collapsed")]);
+    assert_eq!(m.target_outline(), Outline::collapsed());
+    let (m, out) = m.handle(&CONCEAL);
+    assert_eq!(m.mode(), Mode::Hidden);
+    assert_eq!(out, vec![state(false, "hidden")]);
+}
+
+#[test]
+fn conceal_does_not_hide_an_expanded_panel() {
+    let (m, _) = run(Model::new(), &[REVEAL, OPEN]);
+    let (m, out) = m.handle(&CONCEAL);
+    assert_eq!(m.mode(), Mode::Expanded(View::Home));
+    assert!(out.is_empty());
+}
+
+#[test]
+fn repeated_messages_emit_state_only_on_change() {
+    let (_, out) = run(Model::new(), &[REVEAL, REVEAL, OPEN, OPEN]);
+    assert_eq!(out, vec![state(false, "collapsed"), state(true, "home")]);
+}
+
+#[test]
+fn open_from_hidden_expands_directly() {
+    let (m, out) = run(Model::new(), &[OPEN]);
+    assert_eq!(m.mode(), Mode::Expanded(View::Home));
+    assert_eq!(out, vec![state(true, "home")]);
+    assert_eq!(m.target_outline(), Outline::expanded(View::Home));
+}
+
+#[test]
+fn close_collapses_and_close_when_hidden_stays_hidden() {
+    let (m, _) = run(Model::new(), &[OPEN]);
+    let (m, out) = m.handle(&CLOSE);
+    assert_eq!(m.mode(), Mode::Collapsed);
+    assert_eq!(out, vec![state(false, "collapsed")]);
+    let (m, out) = Model::new().handle(&CLOSE);
+    assert_eq!(m.mode(), Mode::Hidden);
+    assert!(out.is_empty());
+}
+
+#[test]
+fn toggle_flips_between_expanded_and_collapsed() {
+    let (m, _) = run(Model::new(), &[REVEAL, TOGGLE]);
+    assert_eq!(m.mode(), Mode::Expanded(View::Home));
+    let (m, _) = m.handle(&TOGGLE);
+    assert_eq!(m.mode(), Mode::Collapsed);
+}
+
+#[test]
+fn click_expands_collapsed_only() {
+    let (m, out) = Model::new().click();
+    assert_eq!(m.mode(), Mode::Hidden);
+    assert!(out.is_empty());
+    let (m, _) = run(Model::new(), &[REVEAL]);
+    let (m, out) = m.click();
+    assert_eq!(m.mode(), Mode::Expanded(View::Home));
+    assert_eq!(out, vec![state(true, "home")]);
+    let (again, out) = m.click();
+    assert_eq!(again, m);
+    assert!(out.is_empty());
+}
+
+#[test]
+fn pointer_leave_collapses_expanded_only() {
+    let (m, _) = run(Model::new(), &[OPEN]);
+    let (m, out) = m.collapse_after_leave();
+    assert_eq!(m.mode(), Mode::Collapsed);
+    assert_eq!(out, vec![state(false, "collapsed")]);
+    let (same, out) = m.collapse_after_leave();
+    assert_eq!(same, m);
+    assert!(out.is_empty());
+}
+
+#[test]
+fn dock_turns_collapsed_into_capsule_and_back() {
+    let size = DockSize { w: 300, h: 32 };
+    let (m, out) = run(Model::new(), &[REVEAL, Inbound::Dock(Some(size))]);
+    assert_eq!(out, vec![state(false, "collapsed")]);
+    assert_eq!(m.target_outline(), Outline::docked(size));
+    let (m, _) = m.handle(&Inbound::Dock(None));
+    assert_eq!(m.target_outline(), Outline::collapsed());
+}
+
+#[test]
+fn docked_and_expanded_uses_expanded_outline() {
+    let (m, _) = run(
+        Model::new(),
+        &[Inbound::Dock(Some(DockSize { w: 300, h: 32 })), OPEN],
+    );
+    assert_eq!(m.target_outline(), Outline::expanded(View::Home));
+}
+
+#[test]
+fn visible_flag_tracks_extension_layer() {
+    let (m, out) = Model::new().handle(&Inbound::Visible { on: false });
+    assert!(!m.is_visible());
+    assert!(out.is_empty());
+    let (m, _) = m.handle(&Inbound::Visible { on: true });
+    assert!(m.is_visible());
+}
+
+#[test]
+fn input_region_follows_target_shape_and_tab_bar() {
+    let (collapsed, _) = run(Model::new(), &[REVEAL]);
+    assert_eq!(collapsed.input_rects(), vec![Outline::collapsed().bounds()]);
+    assert!(!collapsed.is_tabbar_shown());
+
+    let (expanded, _) = run(Model::new(), &[OPEN]);
+    let o = Outline::expanded(View::Home);
+    assert!(expanded.is_tabbar_shown());
+    assert_eq!(expanded.input_rects(), vec![o.bounds(), tabbar_rect(&o)]);
+}
+
+#[test]
+fn tab_bar_sits_centered_below_the_panel() {
+    let o = Outline::expanded(View::Music);
+    let r = tabbar_rect(&o);
+    assert_eq!((r.w, r.h), (TABBAR_WIDTH, TABBAR_HEIGHT));
+    assert_eq!(r.x + r.w / 2.0, o.center_x);
+    assert_eq!(r.y, o.height + TABBAR_GAP);
+}
+
+// ---------- Dải kính (S12: chỉ gửi khi đứng yên) ----------
+
+#[test]
+fn glass_is_reported_once_at_rest_and_cleared_while_animating() {
+    let home = Outline::expanded(View::Home);
+    let r = GlassReport::default();
+
+    let (r, msg) = r.update(false, &home);
+    assert_eq!(
+        msg,
+        Some(Outbound::Glass { rect: None }),
+        "first report while animating"
+    );
+    let (r, msg) = r.update(false, &home);
+    assert_eq!(msg, None, "no repeat while still animating");
+
+    let (r, msg) = r.update(true, &home);
+    let expected = crate::shape::glass_rect(&home);
+    assert!(expected.is_some());
+    assert_eq!(msg, Some(Outbound::Glass { rect: expected }));
+    let (r, msg) = r.update(true, &home);
+    assert_eq!(msg, None, "no repeat at rest");
+
+    let (_, msg) = r.update(false, &home);
+    assert_eq!(
+        msg,
+        Some(Outbound::Glass { rect: None }),
+        "hide as soon as motion starts"
+    );
+}
+
+#[test]
+fn collapsed_at_rest_reports_no_glass() {
+    let (r, msg) = GlassReport::default().update(true, &Outline::collapsed());
+    assert_eq!(msg, Some(Outbound::Glass { rect: None }));
+    let (_, msg) = r.update(false, &Outline::collapsed());
+    assert_eq!(msg, None);
+}

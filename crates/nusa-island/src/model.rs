@@ -1,0 +1,214 @@
+//! Trạng thái notch và cách nó phản ứng với tin từ extension và thao tác chuột.
+//!
+//! Thuần dữ liệu, không GTK: mọi chuyển trạng thái trả về `(Model mới, tin cần gửi)`.
+//! Phần GTK (`notch`) chỉ vẽ `target_outline()` bằng animation và áp `input_rects()`.
+
+use crate::metrics::{TABBAR_GAP, TABBAR_HEIGHT, TABBAR_WIDTH, View};
+use crate::protocol::{DockSize, GlassRect, Inbound, LogLevel, Outbound, PROTO_VERSION};
+use crate::shape::{self, Outline, Rect};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mode {
+    /// Nhàn rỗi: không vẽ gì, không nhận click (quyết định 10).
+    Hidden,
+    Collapsed,
+    Expanded(View),
+}
+
+impl Mode {
+    /// Tên trong tin `state`: `hidden`, `collapsed` hoặc tên màn đang mở.
+    pub fn name(self) -> &'static str {
+        match self {
+            Mode::Hidden => "hidden",
+            Mode::Collapsed => "collapsed",
+            Mode::Expanded(v) => v.as_str(),
+        }
+    }
+
+    fn state_message(self) -> Outbound {
+        Outbound::State {
+            expanded: matches!(self, Mode::Expanded(_)),
+            view: self.name().to_owned(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Model {
+    mode: Mode,
+    dock: Option<DockSize>,
+    is_visible: bool,
+    last_view: View,
+}
+
+impl Default for Model {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Model {
+    pub const fn new() -> Self {
+        Self {
+            mode: Mode::Hidden,
+            dock: None,
+            is_visible: true,
+            last_view: View::Home,
+        }
+    }
+
+    pub fn mode(&self) -> Mode {
+        self.mode
+    }
+
+    /// `false` khi extension ẩn layer (overview, fullscreen, khoá máy): dừng mọi animation.
+    pub fn is_visible(&self) -> bool {
+        self.is_visible
+    }
+
+    pub fn handle(self, msg: &Inbound) -> (Self, Vec<Outbound>) {
+        match *msg {
+            Inbound::Hello { proto, .. } => (self, vec![hello_reply(proto)]),
+            Inbound::Open { .. } => self.with_mode(Mode::Expanded(self.last_view)),
+            Inbound::Close { .. } => self.close(),
+            Inbound::Toggle { .. } => match self.mode {
+                Mode::Expanded(_) => self.close(),
+                _ => self.with_mode(Mode::Expanded(self.last_view)),
+            },
+            Inbound::Dock(dock) => (Self { dock, ..self }, Vec::new()),
+            Inbound::Visible { on } => (
+                Self {
+                    is_visible: on,
+                    ..self
+                },
+                Vec::new(),
+            ),
+            Inbound::Reveal { on: true, .. } if self.mode == Mode::Hidden => {
+                self.with_mode(Mode::Collapsed)
+            }
+            // Đang mở rộng thì người dùng đang thao tác: không ẩn theo rào áp lực.
+            Inbound::Reveal { on: false, .. } if self.mode == Mode::Collapsed => {
+                self.with_mode(Mode::Hidden)
+            }
+            Inbound::Reveal { .. } => (self, Vec::new()),
+        }
+    }
+
+    /// Click lên notch. Chỉ dạng thu gọn mới mở rộng (quyết định 10c: không mở bằng hover).
+    pub fn click(self) -> (Self, Vec<Outbound>) {
+        match self.mode {
+            Mode::Collapsed => self.with_mode(Mode::Expanded(self.last_view)),
+            _ => (self, Vec::new()),
+        }
+    }
+
+    /// Chuột rời panel mở rộng đủ lâu.
+    pub fn collapse_after_leave(self) -> (Self, Vec<Outbound>) {
+        self.close()
+    }
+
+    fn close(self) -> (Self, Vec<Outbound>) {
+        match self.mode {
+            Mode::Expanded(_) => self.with_mode(Mode::Collapsed),
+            _ => (self, Vec::new()),
+        }
+    }
+
+    fn with_mode(self, mode: Mode) -> (Self, Vec<Outbound>) {
+        if mode == self.mode {
+            return (self, Vec::new());
+        }
+        let last_view = match mode {
+            Mode::Expanded(v) => v,
+            _ => self.last_view,
+        };
+        (
+            Self {
+                mode,
+                last_view,
+                ..self
+            },
+            vec![mode.state_message()],
+        )
+    }
+
+    pub fn target_outline(&self) -> Outline {
+        match (self.mode, self.dock) {
+            (Mode::Hidden, _) => Outline::hidden(),
+            (Mode::Collapsed, Some(size)) => Outline::docked(size),
+            (Mode::Collapsed, None) => Outline::collapsed(),
+            (Mode::Expanded(view), _) => Outline::expanded(view),
+        }
+    }
+
+    pub fn is_tabbar_shown(&self) -> bool {
+        matches!(self.mode, Mode::Expanded(_))
+    }
+
+    /// Vùng nhận click theo hình **đích** (S11): đổi ngay khi bắt đầu animation, phần còn lại click xuyên.
+    pub fn input_rects(&self) -> Vec<Rect> {
+        let target = self.target_outline();
+        if !target.is_drawable() {
+            return Vec::new();
+        }
+        let mut rects = vec![target.bounds()];
+        if self.is_tabbar_shown() {
+            rects.push(tabbar_rect(&target));
+        }
+        rects
+    }
+}
+
+fn hello_reply(proto: u32) -> Outbound {
+    if proto == PROTO_VERSION {
+        Outbound::Ready {
+            proto: PROTO_VERSION,
+            version: env!("CARGO_PKG_VERSION").to_owned(),
+        }
+    } else {
+        Outbound::Log {
+            level: LogLevel::Error,
+            msg: format!("unsupported protocol {proto}, expected {PROTO_VERSION}"),
+        }
+    }
+}
+
+/// Thanh tab nổi nằm giữa, dưới đáy panel một khe `TABBAR_GAP`.
+pub fn tabbar_rect(panel: &Outline) -> Rect {
+    Rect {
+        x: panel.center_x - TABBAR_WIDTH / 2.0,
+        y: panel.height + TABBAR_GAP,
+        w: TABBAR_WIDTH,
+        h: TABBAR_HEIGHT,
+    }
+}
+
+/// Theo dõi dải kính đã gửi extension. S12: chỉ báo dải kính khi đã đứng yên, báo `null` ngay khi
+/// bắt đầu chuyển động, và không gửi lặp.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct GlassReport {
+    /// `None`: chưa gửi lần nào.
+    last: Option<Option<GlassRect>>,
+}
+
+impl GlassReport {
+    pub fn update(self, is_resting: bool, outline: &Outline) -> (Self, Option<Outbound>) {
+        let desired = if is_resting {
+            shape::glass_rect(outline)
+        } else {
+            None
+        };
+        if self.last == Some(desired) {
+            return (self, None);
+        }
+        (
+            Self {
+                last: Some(desired),
+            },
+            Some(Outbound::Glass { rect: desired }),
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests;

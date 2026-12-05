@@ -20,6 +20,8 @@ const GLASS_EPSILON: f64 = 0.001;
 const GLASS_REPORT_MIN: f64 = 0.02;
 /// Viền sáng bắt đầu ở 45% phần kính tính từ `glass_top`.
 const RIM_START_RATIO: f64 = 0.45;
+/// Chiều cao tối thiểu để vẽ (px).
+const MIN_DRAWABLE_HEIGHT: f64 = 0.5;
 /// Điểm dừng giữa của gradient: 55% quãng từ `glass_top` xuống đáy.
 const GRADIENT_MID_RATIO: f64 = 0.55;
 
@@ -67,7 +69,12 @@ pub struct Outline {
     pub center_x: f64,
     pub width: f64,
     pub height: f64,
+    /// Tai lõm nối thân vào mép trên màn hình.
     pub ear: f64,
+    /// Góc trên bo lồi (viên nang ghép vào top bar). Góc trên thực tế là `top_radius − ear`:
+    /// âm thì vẽ tai lõm, dương thì bo lồi, nên chuyển giữa hai dạng liền mạch.
+    pub top_radius: f64,
+    /// Góc dưới.
     pub radius: f64,
     /// 0: đen đặc, 1: dải kính đầy đủ.
     pub glass: f64,
@@ -80,6 +87,7 @@ impl Outline {
             width: COLLAPSED.width,
             height: COLLAPSED.height,
             ear: COLLAPSED_EAR,
+            top_radius: 0.0,
             radius: COLLAPSED_RADIUS,
             glass: 0.0,
         }
@@ -92,9 +100,28 @@ impl Outline {
             width: size.width,
             height: size.height,
             ear: EXPANDED_EAR,
+            top_radius: 0.0,
             radius: EXPANDED_RADIUS,
             glass: 1.0,
         }
+    }
+
+    /// Ẩn hẳn khi nhàn rỗi (quyết định 10): thu lên mép trên rồi thôi vẽ.
+    pub const fn hidden() -> Self {
+        Self {
+            center_x: SURFACE_WIDTH / 2.0,
+            width: COLLAPSED.width,
+            height: 0.0,
+            ear: 0.0,
+            top_radius: 0.0,
+            radius: 0.0,
+            glass: 0.0,
+        }
+    }
+
+    /// Còn đủ cao để vẽ. Dưới ngưỡng này thì bỏ qua thay vì vẽ một vạch 1 px.
+    pub fn is_drawable(&self) -> bool {
+        self.height >= MIN_DRAWABLE_HEIGHT
     }
 
     /// Viên nang ghép giữa top bar khi `hidetopbar` hiện thanh.
@@ -105,6 +132,7 @@ impl Outline {
             width: f64::from(size.w),
             height,
             ear: 0.0,
+            top_radius: height / 2.0,
             radius: height / 2.0,
             glass: 0.0,
         }
@@ -123,12 +151,18 @@ impl Outline {
         (self.height * GLASS_MIN_TOP_RATIO).max(self.height - GLASS_HEIGHT)
     }
 
+    /// Độ loe của tai thực tế (sau khi trừ phần bo lồi).
+    fn ear_reach(&self) -> f64 {
+        (self.ear - self.top_radius).max(0.0)
+    }
+
     /// Khung bao gồm cả hai tai.
     pub fn bounds(&self) -> Rect {
+        let ear = self.ear_reach();
         Rect {
-            x: self.left() - self.ear,
+            x: self.left() - ear,
             y: 0.0,
-            w: self.width + 2.0 * self.ear,
+            w: self.width + 2.0 * ear,
             h: self.height,
         }
     }
@@ -138,11 +172,17 @@ impl Outline {
         let width = self.width.max(1.0);
         let height = self.height.max(1.0);
         let ear = self.ear.clamp(0.0, height / 2.0);
-        let radius = self.radius.min(width / 2.0).min(height - ear).max(0.0);
+        let top_radius = self.top_radius.min(width / 2.0).min(height / 2.0).max(0.0);
+        let radius = self
+            .radius
+            .min(width / 2.0)
+            .min(height - ear.max(top_radius))
+            .max(0.0);
         Self {
             width,
             height,
             ear,
+            top_radius,
             radius,
             ..self
         }
@@ -156,26 +196,34 @@ impl Lerp for Outline {
             width: f64::lerp(a.width, b.width, t),
             height: f64::lerp(a.height, b.height, t),
             ear: f64::lerp(a.ear, b.ear, t),
+            top_radius: f64::lerp(a.top_radius, b.top_radius, t),
             radius: f64::lerp(a.radius, b.radius, t),
             glass: f64::lerp(a.glass, b.glass, t),
         }
     }
 }
 
-/// Đường viền khép kín, chạy theo chiều kim đồng hồ từ đầu tai trái.
+/// Đường viền khép kín, chạy theo chiều kim đồng hồ từ góc trên trái.
+///
+/// Góc trên dùng chung một công thức cho tai lõm và góc bo lồi: điểm trên mép trên lệch
+/// `top − ear` so với cạnh thân, control ở đúng góc thân, điểm cuối trên cạnh thân sâu `max(ear, top)`.
 pub fn outline_path(o: &Outline) -> Vec<Segment> {
     let o = o.clamped();
-    let (left, right, h, e, r) = (o.left(), o.right(), o.height, o.ear, o.radius);
+    let (left, right, h, r) = (o.left(), o.right(), o.height, o.radius);
+    let ear = o.ear_reach();
+    let top = (o.top_radius - o.ear).max(0.0);
+    let inset = top - ear;
+    let side_top = ear.max(top);
     vec![
-        Segment::MoveTo(pt(left - e, 0.0)),
-        Segment::LineTo(pt(right + e, 0.0)),
-        quarter(pt(right, 0.0), pt(right, e)), // tai phải (lõm)
+        Segment::MoveTo(pt(left + inset, 0.0)),
+        Segment::LineTo(pt(right - inset, 0.0)),
+        quarter(pt(right, 0.0), pt(right, side_top)), // góc trên phải: tai lõm hoặc bo lồi
         Segment::LineTo(pt(right, h - r)),
         quarter(pt(right, h), pt(right - r, h)),
         Segment::LineTo(pt(left + r, h)),
         quarter(pt(left, h), pt(left, h - r)),
-        Segment::LineTo(pt(left, e)),
-        quarter(pt(left, 0.0), pt(left - e, 0.0)), // tai trái (lõm)
+        Segment::LineTo(pt(left, side_top)),
+        quarter(pt(left, 0.0), pt(left + inset, 0.0)), // góc trên trái
         Segment::Close,
     ]
 }

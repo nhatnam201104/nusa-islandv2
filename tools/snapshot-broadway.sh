@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# Chạy tiến trình notch trên backend Broadway (không hiện gì lên màn hình thật), đẩy một kịch bản
+# tin JSON vào stdin và chụp cửa sổ mỗi lần animation dừng (NUSA_SNAPSHOT_DIR).
+# Theme GTK của người dùng (~/.config/gtk-4.0) vẫn được nạp: kiểm luôn bẫy nền theme.
+#
+# Dùng: tools/snapshot-broadway.sh [thư-mục-kết-quả]   (mặc định out/snapshots)
+set -euo pipefail
+
+readonly ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+readonly OUT="$(realpath -m "${1:-$ROOT/out/snapshots}")"
+readonly DISPLAY_NUM="${NUSA_BROADWAY_DISPLAY:-:9}"
+
+cargo build -q --manifest-path "$ROOT/Cargo.toml" -p nusa-island
+mkdir -p "$OUT"
+rm -f "$OUT"/*.png "$OUT"/stdout.jsonl "$OUT"/stderr.log
+
+readonly PORT=$((8080 + ${DISPLAY_NUM#:}))
+readonly CHROME_PROFILE="$(mktemp -d /tmp/nusa-broadway-chrome.XXXXXX)"
+gtk4-broadwayd --port "$PORT" "$DISPLAY_NUM" >/dev/null 2>&1 &
+readonly BROADWAY_PID=$!
+cleanup() {
+    kill "$BROADWAY_PID" "${CHROME_PID:-}" 2>/dev/null || true
+    wait 2>/dev/null || true
+    rm -rf "$CHROME_PROFILE"
+}
+trap cleanup EXIT
+sleep 0.5
+# Broadway chỉ chạy frame clock khi có client trình duyệt xác nhận khung hình.
+google-chrome --headless=new --disable-gpu --no-first-run --user-data-dir="$CHROME_PROFILE" \
+    "http://127.0.0.1:$PORT/" >/dev/null 2>&1 &
+CHROME_PID=$!
+sleep 2
+
+send() { printf '%s\n' "$1"; sleep "${2:-0.8}"; }
+{
+    send '{"t":"hello","proto":1,"monitor":{"w":1920,"h":1080,"scale":1.0,"refresh":144.0}}' 0.5
+    send '{"t":"reveal","on":true,"reason":"edge"}'
+    send '{"t":"open","reason":"click"}'
+    send '{"t":"close","reason":"click"}'
+    send '{"t":"dock","w":300,"h":32}'
+    send '{"t":"dock"}'
+    send '{"t":"reveal","on":false,"reason":"edge"}'
+    send '{"t":"visible","on":false}' 0.2
+    send '{"t":"open","reason":"key"}' 0.5
+} | GDK_BACKEND=broadway BROADWAY_DISPLAY="$DISPLAY_NUM" NUSA_SNAPSHOT_DIR="$OUT" \
+    "$ROOT/target/debug/nusa-island" >"$OUT/stdout.jsonl" 2>"$OUT/stderr.log"
+
+echo "exit: $?"
+echo "--- stdout"; cat "$OUT/stdout.jsonl"
+echo "--- stderr"; cat "$OUT/stderr.log"

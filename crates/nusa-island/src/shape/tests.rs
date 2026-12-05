@@ -72,6 +72,60 @@ fn docked_outline_is_a_capsule_without_ears() {
         (o.width, o.height, o.ear, o.radius, o.glass),
         (300.0, 32.0, 0.0, 16.0, 0.0)
     );
+    assert_eq!(o.top_radius, 16.0);
+    assert_eq!(o.bounds().w, 300.0, "no ears on a capsule");
+}
+
+#[test]
+fn docked_path_rounds_top_corners_into_a_capsule() {
+    let o = Outline::docked(DockSize { w: 300, h: 32 });
+    let path = outline_path(&o);
+    assert_eq!(
+        path[0],
+        Segment::MoveTo(Point {
+            x: o.left() + 16.0,
+            y: 0.0
+        })
+    );
+    let Segment::ConicTo { ctrl, end, .. } = path[2] else {
+        panic!("expected top-right corner")
+    };
+    assert_eq!(
+        ctrl,
+        Point {
+            x: o.right(),
+            y: 0.0
+        }
+    );
+    assert_eq!(
+        end,
+        Point {
+            x: o.right(),
+            y: 16.0
+        }
+    );
+    assert_symmetric(&path, o.center_x);
+    assert_inside(&path, o.bounds());
+}
+
+#[test]
+fn collapsed_to_capsule_morphs_without_jumps() {
+    let a = Outline::collapsed();
+    let b = Outline::docked(DockSize { w: 300, h: 32 });
+    let start_x = |o: &Outline| match outline_path(o)[0] {
+        Segment::MoveTo(p) => p.x - o.left(),
+        _ => unreachable!(),
+    };
+    let samples: Vec<f64> = (0..=20)
+        .map(|i| start_x(&Outline::lerp(a, b, f64::from(i) / 20.0)))
+        .collect();
+    // Góc trên đi liên tục từ tai lõm (−9) sang bo lồi (+16), không nhảy cóc.
+    assert!((samples[0] + 9.0).abs() < EPS && (samples[20] - 16.0).abs() < EPS);
+    assert!(
+        samples
+            .windows(2)
+            .all(|w| w[1] >= w[0] && w[1] - w[0] <= 25.0 / 20.0 + EPS)
+    );
 }
 
 #[test]
@@ -134,6 +188,7 @@ fn clamping_fixes_degenerate_geometry() {
         width: 50.0,
         height: 0.2,
         ear: 30.0,
+        top_radius: 0.0,
         radius: 100.0,
         glass: 0.0,
     }
@@ -146,11 +201,15 @@ fn clamping_fixes_degenerate_geometry() {
         width: -5.0,
         height: 40.0,
         ear: -2.0,
+        top_radius: -3.0,
         radius: -1.0,
         glass: 0.0,
     }
     .clamped();
-    assert_eq!((o.width, o.ear, o.radius), (1.0, 0.0, 0.0));
+    assert_eq!(
+        (o.width, o.ear, o.top_radius, o.radius),
+        (1.0, 0.0, 0.0, 0.0)
+    );
 }
 
 #[test]
@@ -160,6 +219,7 @@ fn path_of_degenerate_outline_stays_finite() {
         width: 0.0,
         height: 0.0,
         ear: 9.0,
+        top_radius: 40.0,
         radius: 50.0,
         glass: 1.0,
     };
@@ -248,4 +308,21 @@ fn outline_lerp_and_tween_animate_whole_shape() {
     assert_eq!(mid.width, (a.width + b.width) / 2.0);
     let t = Tween::settled(a).retarget(b).advance(1.0);
     assert_eq!(t.value(), b);
+}
+
+#[test]
+fn hidden_outline_is_not_drawable_and_has_no_glass() {
+    let o = Outline::hidden();
+    assert!(!o.is_drawable());
+    assert_eq!(o.center_x, SURFACE_WIDTH / 2.0);
+    assert!(glass_rect(&o).is_none());
+    assert!(Outline::collapsed().is_drawable());
+    // Đang thu lên mép: dưới nửa px thì thôi vẽ.
+    assert!(
+        !Outline {
+            height: 0.4,
+            ..Outline::collapsed()
+        }
+        .is_drawable()
+    );
 }
