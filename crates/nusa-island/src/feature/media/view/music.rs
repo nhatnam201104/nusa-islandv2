@@ -14,7 +14,7 @@ use super::super::gesture::ScrollAccumulator;
 use super::super::mpris::PlaybackStatus;
 use super::super::protocol::ControlAction;
 use super::super::state::PlayerSnapshot;
-use super::super::{Media, now_ms};
+use super::super::{Media, MediaLifecycle, now_ms};
 use super::parts::{
     ArtWidget, IconActionButton, ProgressWidget, can_toggle_playback, format_timeline, make_label,
     place, place_center, place_text,
@@ -36,6 +36,97 @@ struct SeekState {
     length_ms: Option<u64>,
     dragging: bool,
     drag_start_x: f64,
+}
+
+/// Dữ liệu hiển thị thuần cho `View::Music`, tách khỏi GTK để unit test đầy đủ.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct MusicViewModel {
+    pub title: String,
+    pub artist: String,
+    pub art_path: Option<String>,
+    pub play_icon: &'static str,
+    pub can_play_pause: bool,
+    pub can_prev: bool,
+    pub can_next: bool,
+    pub can_shuffle: bool,
+    pub shuffle_active: bool,
+    pub can_seek: bool,
+    pub show_timeline: bool,
+    pub elapsed: String,
+    pub remaining: String,
+    pub ratio: f64,
+}
+
+impl MusicViewModel {
+    pub(super) fn from_snapshot(snap: &PlayerSnapshot, now_ms: u64) -> Self {
+        let (elapsed, remaining, ratio, show_timeline) = timeline_display(snap, now_ms);
+        if !snap.has_player {
+            return Self {
+                title: snap.title.clone(),
+                artist: snap.artist.clone(),
+                art_path: None,
+                play_icon: "media-playback-start-symbolic",
+                can_play_pause: false,
+                can_prev: false,
+                can_next: false,
+                can_shuffle: false,
+                shuffle_active: false,
+                can_seek: false,
+                show_timeline,
+                elapsed,
+                remaining,
+                ratio,
+            };
+        }
+        Self {
+            title: snap.title.clone(),
+            artist: snap.artist.clone(),
+            art_path: snap.art_path.clone(),
+            play_icon: if snap.status == PlaybackStatus::Playing {
+                "media-playback-pause-symbolic"
+            } else {
+                "media-playback-start-symbolic"
+            },
+            can_play_pause: can_toggle_playback(snap),
+            can_prev: snap.can.prev,
+            can_next: snap.can.next,
+            can_shuffle: snap.can.shuffle,
+            shuffle_active: snap.can.shuffle && snap.shuffle,
+            can_seek: snap.can.seek && snap.length_ms.is_some(),
+            show_timeline,
+            elapsed,
+            remaining,
+            ratio,
+        }
+    }
+}
+
+/// Tính `(elapsed, remaining, ratio, show_timeline)` tại thời điểm `now_ms`.
+pub(super) fn timeline_display(snap: &PlayerSnapshot, now_ms: u64) -> (String, String, f64, bool) {
+    if snap.has_player && snap.length_ms.is_some() {
+        let pos = snap.position_at(now_ms);
+        let (el_s, rem_s, ratio) = format_timeline(pos, snap.length_ms);
+        (el_s, rem_s, ratio, true)
+    } else {
+        (String::new(), String::new(), 0.0, false)
+    }
+}
+
+/// Quy đổi vị trí con trỏ `x` trên thanh tiến độ `width` sang mili-giây cần tua.
+pub(super) fn seek_ms_from_x(x: f64, width: f64, length_ms: u64) -> u64 {
+    if !x.is_finite() || !width.is_finite() || width <= 0.0 {
+        return 0;
+    }
+    let ratio = (x / width).clamp(0.0, 1.0);
+    (ratio * (length_ms as f64)).round() as u64
+}
+
+/// Timer 1 Hz của `View::Music` chỉ chạy khi màn đang hiện, layer hiện và đang `Playing`.
+pub(super) fn should_run_music_timer(snap: &PlayerSnapshot, lifecycle: MediaLifecycle) -> bool {
+    lifecycle.music_active
+        && lifecycle.visible
+        && snap.has_player
+        && snap.status == PlaybackStatus::Playing
 }
 
 /// Dựng widget màn `View::Music` (`365 × 193`).
@@ -129,19 +220,11 @@ pub(in crate::feature::media) fn build(media: &Media) -> gtk::Widget {
             if seek_state.borrow().dragging {
                 return;
             }
-            if snap.has_player && snap.length_ms.is_some() {
-                let pos = snap.position_at(now_ms());
-                let (el_s, rem_s, ratio) = format_timeline(pos, snap.length_ms);
-                elapsed.set_text(&el_s);
-                remaining.set_text(&rem_s);
-                progress.set_ratio(ratio);
-                progress.set_visible(true);
-            } else {
-                elapsed.set_text("");
-                remaining.set_text("");
-                progress.set_ratio(0.0);
-                progress.set_visible(false);
-            }
+            let (el_s, rem_s, ratio, visible) = timeline_display(snap, now_ms());
+            elapsed.set_text(&el_s);
+            remaining.set_text(&rem_s);
+            progress.set_ratio(ratio);
+            progress.set_visible(visible);
         }
     };
 
@@ -158,43 +241,24 @@ pub(in crate::feature::media) fn build(media: &Media) -> gtk::Widget {
         let seek_state = Rc::clone(&seek_state);
         let update_timeline = update_timeline.clone();
         move |snap: &PlayerSnapshot| {
-            art.set_art_path(snap.art_path.as_deref());
-            title.set_text(&snap.title);
-            artist.set_text(&snap.artist);
+            let vm = MusicViewModel::from_snapshot(snap, now_ms());
+            art.set_art_path(vm.art_path.as_deref());
+            title.set_text(&vm.title);
+            artist.set_text(&vm.artist);
 
-            let can_seek = snap.has_player && snap.can.seek && snap.length_ms.is_some();
             {
                 let mut st = seek_state.borrow_mut();
-                st.enabled = can_seek;
+                st.enabled = vm.can_seek;
                 st.length_ms = snap.length_ms;
             }
-            progress.set_cursor_from_name(can_seek.then_some("pointer"));
+            progress.set_cursor_from_name(vm.can_seek.then_some("pointer"));
 
-            if !snap.has_player {
-                shuffle_btn.set_orange(false);
-                shuffle_btn.set_enabled(false);
-                prev_btn.set_enabled(false);
-                play_btn.set_icon_name("media-playback-start-symbolic");
-                play_btn.set_enabled(false);
-                next_btn.set_enabled(false);
-            } else {
-                let shuffle_supported = snap.can.shuffle;
-                shuffle_btn.set_enabled(shuffle_supported);
-                if shuffle_supported {
-                    shuffle_btn.set_orange(snap.shuffle);
-                } else {
-                    shuffle_btn.set_orange(false);
-                    shuffle_btn.set_enabled(false);
-                }
-                prev_btn.set_enabled(snap.can.prev);
-                play_btn.set_icon_name(if snap.status == PlaybackStatus::Playing {
-                    "media-playback-pause-symbolic"
-                } else {
-                    "media-playback-start-symbolic"
-                });
-                play_btn.set_enabled(can_toggle_playback(snap));
-                next_btn.set_enabled(snap.can.next);
-            }
+            shuffle_btn.set_orange(vm.shuffle_active);
+            shuffle_btn.set_enabled(vm.can_shuffle);
+            prev_btn.set_enabled(vm.can_prev);
+            play_btn.set_icon_name(vm.play_icon);
+            play_btn.set_enabled(vm.can_play_pause);
+            next_btn.set_enabled(vm.can_next);
 
             update_timeline(snap);
         }
@@ -215,10 +279,7 @@ pub(in crate::feature::media) fn build(media: &Media) -> gtk::Widget {
             };
             let lc = media.lifecycle();
             let snap = media.snapshot();
-            let should_run = lc.music_active
-                && lc.visible
-                && snap.has_player
-                && snap.status == PlaybackStatus::Playing;
+            let should_run = should_run_music_timer(&snap, lc);
             if should_run {
                 if timer.borrow().is_none() {
                     let media_tick = media.clone();
@@ -298,8 +359,7 @@ fn attach_seek_drag(
         let elapsed = elapsed.clone();
         let remaining = remaining.clone();
         move |x: f64, len_ms: u64| -> u64 {
-            let ratio = (x / PROGRESS_W).clamp(0.0, 1.0);
-            let target_ms = (ratio * (len_ms as f64)).round() as u64;
+            let target_ms = seek_ms_from_x(x, PROGRESS_W, len_ms);
             let (el_s, rem_s, r) = format_timeline(target_ms, Some(len_ms));
             elapsed.set_text(&el_s);
             remaining.set_text(&rem_s);
@@ -375,4 +435,115 @@ fn attach_seek_drag(
     });
 
     progress.add_controller(drag);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::feature::media::mpris::CanControls;
+
+    fn sample_snap(status: PlaybackStatus) -> PlayerSnapshot {
+        PlayerSnapshot {
+            has_player: true,
+            player_name: Some("nusatest".into()),
+            status,
+            title: "Bài Hát".into(),
+            artist: "Nghệ Sĩ".into(),
+            album: "Album".into(),
+            art_path: Some("/tmp/art.png".into()),
+            length_ms: Some(200_000),
+            position_ms: 50_000,
+            at_ms: 1000,
+            rate: 1.0,
+            can: CanControls {
+                play: true,
+                pause: true,
+                next: true,
+                prev: false,
+                seek: true,
+                shuffle: true,
+            },
+            shuffle: true,
+        }
+    }
+
+    #[test]
+    fn view_model_maps_empty_playing_paused_and_unknown_length() {
+        let empty = MusicViewModel::from_snapshot(&PlayerSnapshot::default(), 5000);
+        assert_eq!(empty.title, "Không có gì đang phát");
+        assert_eq!(empty.artist, "");
+        assert_eq!(empty.art_path, None);
+        assert_eq!(empty.play_icon, "media-playback-start-symbolic");
+        assert!(!empty.can_play_pause);
+        assert!(!empty.can_prev);
+        assert!(!empty.can_next);
+        assert!(!empty.can_shuffle);
+        assert!(!empty.shuffle_active);
+        assert!(!empty.can_seek);
+        assert!(!empty.show_timeline);
+
+        // Đang Playing ở 1000 + 10000 ms = 60_000 ms (30%).
+        let playing = sample_snap(PlaybackStatus::Playing);
+        let vm_play = MusicViewModel::from_snapshot(&playing, 11_000);
+        assert_eq!(vm_play.play_icon, "media-playback-pause-symbolic");
+        assert!(vm_play.can_play_pause);
+        assert!(!vm_play.can_prev);
+        assert!(vm_play.can_next);
+        assert!(vm_play.can_shuffle);
+        assert!(vm_play.shuffle_active);
+        assert!(vm_play.can_seek);
+        assert!(vm_play.show_timeline);
+        assert_eq!(vm_play.elapsed, "1:00");
+        assert_eq!(vm_play.remaining, "-2:20");
+        assert!((vm_play.ratio - 0.3).abs() < 1e-6);
+
+        // Không có length_ms → ẩn timeline và tắt seek; shuffle tắt quyền → shuffle_active false.
+        let mut unknown = sample_snap(PlaybackStatus::Paused);
+        unknown.length_ms = None;
+        unknown.can.shuffle = false;
+        let vm_unk = MusicViewModel::from_snapshot(&unknown, 11_000);
+        assert_eq!(vm_unk.play_icon, "media-playback-start-symbolic");
+        assert!(!vm_unk.can_seek);
+        assert!(!vm_unk.show_timeline);
+        assert!(!vm_unk.shuffle_active);
+        assert_eq!(vm_unk.elapsed, "");
+    }
+
+    #[test]
+    fn seek_ms_from_x_clamps_and_handles_invalid_inputs() {
+        assert_eq!(seek_ms_from_x(133.5, 267.0, 200_000), 100_000);
+        assert_eq!(seek_ms_from_x(-10.0, 267.0, 200_000), 0);
+        assert_eq!(seek_ms_from_x(500.0, 267.0, 200_000), 200_000);
+        assert_eq!(seek_ms_from_x(f64::NAN, 267.0, 200_000), 0);
+        assert_eq!(seek_ms_from_x(10.0, 0.0, 200_000), 0);
+    }
+
+    #[test]
+    fn music_timer_runs_only_when_visible_active_and_playing() {
+        let playing = sample_snap(PlaybackStatus::Playing);
+        let paused = sample_snap(PlaybackStatus::Paused);
+        let empty = PlayerSnapshot::default();
+        let lc_on = MediaLifecycle {
+            visible: true,
+            music_active: true,
+            ..MediaLifecycle::default()
+        };
+        assert!(should_run_music_timer(&playing, lc_on));
+        assert!(!should_run_music_timer(&paused, lc_on));
+        assert!(!should_run_music_timer(&empty, lc_on));
+        assert!(!should_run_music_timer(
+            &playing,
+            MediaLifecycle {
+                visible: false,
+                ..lc_on
+            }
+        ));
+        assert!(!should_run_music_timer(
+            &playing,
+            MediaLifecycle {
+                music_active: false,
+                ..lc_on
+            }
+        ));
+    }
 }

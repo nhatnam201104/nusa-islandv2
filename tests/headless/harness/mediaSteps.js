@@ -42,10 +42,10 @@ function latestMedia() {
     return mediaFeature()?.latest() ?? null;
 }
 
-function waitFast(predicate, timeoutMs) {
+function waitFast(predicate, timeoutMs, pollMs = 2) {
     const startUs = GLib.get_monotonic_time();
     return new Promise(resolve => {
-        GLib.timeout_add(GLib.PRIORITY_DEFAULT, 2, () => {
+        GLib.timeout_add(GLib.PRIORITY_DEFAULT, pollMs, () => {
             const ms = P.msSince(startUs);
             if (predicate() || ms >= timeoutMs) {
                 resolve({ok: predicate(), ms});
@@ -391,22 +391,23 @@ export const steps = [
             const oldWindow = P.notchWindow();
             const killStartUs = GLib.get_monotonic_time();
             GLib.spawn_command_line_sync(`kill -9 ${P.session().notchClient.pid}`);
-            await run.waitFor(() => {
+            const pinned = await waitFast(() => {
                 const win = P.notchWindow();
                 return win && win !== oldWindow && P.isPinned(win);
-            }, 'respawn tiến trình notch khi đang phát media', 5000);
+            }, 5000, 5);
             const respawnPick = await run.waitPick(P.PILL, true, 2000);
+            const respawnMs = P.msSince(killStartUs);
             await run.waitFor(
                 () => latestMedia()?.player?.includes('nusatest') && latestMedia()?.status === 'playing',
                 'đồng bộ lại media.state sau respawn',
                 2000,
             );
-            const respawnMs = P.msSince(killStartUs);
             await run.sleep(HIDE_DELAY_MS + 250);
             const stillRevealedAfterRespawn = P.pickAt(P.PILL) === 'notch' &&
                 P.session().debugState.reveal.activity === true;
             run.timing('mediaKillRespawnMs', respawnMs);
             run.check('mediaKillRespawnsAndRestores',
+                pinned.ok &&
                 respawnPick.ok &&
                 respawnMs <= RESPAWN_LIMIT_MS &&
                 stillRevealedAfterRespawn &&

@@ -556,4 +556,29 @@ mod tests {
         let default_cache = ArtCache::default_dir();
         assert!(default_cache.dir().ends_with("nusa-island/art"));
     }
+
+    #[test]
+    fn art_error_display_and_decode_size_guard_work() {
+        assert!(ArtError::UnsupportedScheme.to_string().contains("scheme"));
+        assert!(ArtError::InvalidUri.to_string().contains("uri"));
+        assert!(ArtError::TooLarge.to_string().contains("4 MiB"));
+        assert!(ArtError::Cancelled.to_string().contains("cancelled"));
+        assert!(ArtError::Decode("bad".into()).to_string().contains("bad"));
+        assert!(ArtError::Io("disk".into()).to_string().contains("disk"));
+
+        let oversized = vec![0_u8; MAX_ART_BYTES + 1];
+        assert_eq!(decode_texture(&oversized), Err(ArtError::TooLarge));
+
+        // Đường dẫn file:// không hợp lệ hoặc file không tồn tại, và evict trên thư mục chưa có.
+        let cache = ArtCache::with_dir(PathBuf::from("/tmp/nusa-art-missing-dir-check"));
+        assert_eq!(cache.evict_if_needed(), Ok(()));
+        let invalid_res = run_local(load_art("file://", &cache, &gio::Cancellable::new()));
+        assert_eq!(invalid_res, Err(ArtError::InvalidUri));
+        let missing_res = run_local(load_art(
+            "file:///tmp/nusa-art-definitely-missing-xyz.png",
+            &cache,
+            &gio::Cancellable::new(),
+        ));
+        assert!(matches!(missing_res, Err(ArtError::Io(_))));
+    }
 }

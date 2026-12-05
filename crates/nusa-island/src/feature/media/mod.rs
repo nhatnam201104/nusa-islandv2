@@ -399,6 +399,26 @@ mod tests {
         let lc = media.lifecycle();
         assert!(!lc.visible && lc.music_active && lc.home_slot_active && lc.collapsed_active);
 
+        // Các nhánh no-op và widget không thuộc quyền sở hữu của media.
+        let lc_events = Rc::new(RefCell::new(0usize));
+        let lc_cb = Rc::clone(&lc_events);
+        media.on_lifecycle_change(move |_| *lc_cb.borrow_mut() += 1);
+        media.set_visible(false); // trùng giá trị → không gọi lại listener
+        media.set_active(ViewTarget::View(View::Home), true); // không thuộc media
+        media.set_active(ViewTarget::Collapsed, true); // trùng giá trị
+        assert_eq!(*lc_events.borrow(), 0);
+        media.set_visible(true);
+        assert_eq!(*lc_events.borrow(), 1);
+
+        assert!(media.build_view(View::Home).is_none());
+        assert!(media.build_home_slot(HomeSlot::Timer).is_none());
+        media.request_position_refresh();
+        media.send_command(ControlAction::Next);
+
         media.on_message(&FeatureIn::Media(MediaIn::Control(ControlAction::PlayPause)));
+        media.on_message(&FeatureIn::Test {
+            to: FeatureId::Media,
+            n: 1,
+        });
     }
 }

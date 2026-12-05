@@ -11,9 +11,9 @@ use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 use gtk::{gdk, glib, graphene, gsk};
 
-use super::super::Media;
 use super::super::gesture::ScrollAccumulator;
 use super::super::mpris::PlaybackStatus;
+use super::super::{Media, MediaLifecycle};
 use super::parts::ArtWidget;
 use super::{CSS_ROOT, attach_scroll_controller, ensure_css};
 use crate::feature::CollapsedParts;
@@ -36,6 +36,52 @@ const WAVE_FRAMES: &[[f64; 3]] = &[
     [0.86, 0.80, 0.38],
     [0.58, 0.42, 0.76],
 ];
+
+/// Chỉ chạy timer sóng 4 fps khi player chính đang `Playing`, vùng thu gọn đang hiện và layer bật (Q4).
+pub(super) fn should_run_wave(status: PlaybackStatus, lifecycle: MediaLifecycle) -> bool {
+    status == PlaybackStatus::Playing && lifecycle.collapsed_active && lifecycle.visible
+}
+
+/// Chỉ số khung sóng tiếp theo theo vòng lặp `WAVE_FRAMES`.
+pub(super) fn next_wave_index(current: usize) -> usize {
+    (current + 1) % WAVE_FRAMES.len()
+}
+
+/// Mức độ cao 3 cột sóng ứng với chỉ số khung.
+pub(super) fn wave_levels_for(index: usize) -> [f64; 3] {
+    WAVE_FRAMES[index % WAVE_FRAMES.len()]
+}
+
+/// Hình chữ nhật bo tròn của một cột sóng nhạc.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) struct WaveBarRect {
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+    pub radius: f32,
+}
+
+/// Tính hình chữ nhật cho 3 cột sóng nhạc trong khung `w × h`.
+pub(super) fn wave_bar_rects(w: f32, h: f32, levels: [f64; 3]) -> Option<[WaveBarRect; 3]> {
+    if w <= 0.0 || h <= 0.0 {
+        return None;
+    }
+    let bar_w = (w / 5.0).max(1.5);
+    let radius = bar_w * 0.5;
+    Some(std::array::from_fn(|i| {
+        let bh = (h * (levels[i] as f32)).max(bar_w).min(h);
+        let x = (i as f32) * bar_w * 2.0;
+        let y = (h - bh) * 0.5;
+        WaveBarRect {
+            x,
+            y,
+            w: bar_w,
+            h: bh,
+            radius,
+        }
+    }))
+}
 
 mod wave_imp {
     use super::*;
@@ -65,19 +111,13 @@ mod wave_imp {
         fn snapshot(&self, snapshot: &gtk::Snapshot) {
             let w = self.obj().width() as f32;
             let h = self.obj().height() as f32;
-            if w <= 0.0 || h <= 0.0 {
+            let Some(bars) = wave_bar_rects(w, h, self.levels.get()) else {
                 return;
-            }
-            let levels = self.levels.get();
-            let bar_w = (w / 5.0).max(1.5);
+            };
             let color = gdk::RGBA::new(1.0, 1.0, 1.0, 0.85);
-            let radius = bar_w * 0.5;
-            for (i, level) in levels.iter().enumerate() {
-                let bh = (h * (*level as f32)).max(bar_w).min(h);
-                let x = (i as f32) * bar_w * 2.0;
-                let y = (h - bh) * 0.5;
-                let rect = graphene::Rect::new(x, y, bar_w, bh);
-                let rr = gsk::RoundedRect::from_rect(rect, radius);
+            for bar in bars {
+                let rect = graphene::Rect::new(bar.x, bar.y, bar.w, bar.h);
+                let rr = gsk::RoundedRect::from_rect(rect, bar.radius);
                 snapshot.push_rounded_clip(&rr);
                 snapshot.append_color(&color, &rect);
                 snapshot.pop();
@@ -137,13 +177,12 @@ pub(in crate::feature::media) fn build(media: &Media) -> CollapsedParts {
                 return;
             };
             let lc = media.lifecycle();
-            let playing = media.snapshot().status == PlaybackStatus::Playing;
-            let should_run = playing && lc.collapsed_active && lc.visible;
+            let should_run = should_run_wave(media.snapshot().status, lc);
 
             if should_run {
                 if timer.borrow().is_none() {
-                    let idx = frame_idx.get() % WAVE_FRAMES.len();
-                    wave.set_levels(WAVE_FRAMES[idx]);
+                    let idx = frame_idx.get();
+                    wave.set_levels(wave_levels_for(idx));
                     let wave_tick = wave.downgrade();
                     let timer_tick = Rc::clone(&timer);
                     let idx_tick = Rc::clone(&frame_idx);
@@ -154,9 +193,9 @@ pub(in crate::feature::media) fn build(media: &Media) -> CollapsedParts {
                                 timer_tick.borrow_mut().take();
                                 return glib::ControlFlow::Break;
                             };
-                            let next = (idx_tick.get() + 1) % WAVE_FRAMES.len();
+                            let next = next_wave_index(idx_tick.get());
                             idx_tick.set(next);
-                            w.set_levels(WAVE_FRAMES[next]);
+                            w.set_levels(wave_levels_for(next));
                             glib::ControlFlow::Continue
                         },
                     );
@@ -205,5 +244,103 @@ pub(in crate::feature::media) fn build(media: &Media) -> CollapsedParts {
     CollapsedParts {
         left: art.upcast(),
         right: wave.upcast(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn wave_timer_gating_follows_q4_lifecycle() {
+        let active_vis = MediaLifecycle {
+            visible: true,
+            collapsed_active: true,
+            ..MediaLifecycle::default()
+        };
+        assert!(should_run_wave(PlaybackStatus::Playing, active_vis));
+        assert!(!should_run_wave(PlaybackStatus::Paused, active_vis));
+        assert!(!should_run_wave(PlaybackStatus::Stopped, active_vis));
+
+        let hidden = MediaLifecycle {
+            visible: false,
+            collapsed_active: true,
+            ..MediaLifecycle::default()
+        };
+        assert!(!should_run_wave(PlaybackStatus::Playing, hidden));
+
+        let inactive = MediaLifecycle {
+            visible: true,
+            collapsed_active: false,
+            ..MediaLifecycle::default()
+        };
+        assert!(!should_run_wave(PlaybackStatus::Playing, inactive));
+    }
+
+    #[test]
+    fn wave_frames_and_bar_geometry_match_spike_metrics() {
+        assert_eq!(next_wave_index(WAVE_FRAMES.len() - 1), 0);
+        assert_eq!(next_wave_index(0), 1);
+        assert_eq!(wave_levels_for(0), WAVE_FRAMES[0]);
+        assert_eq!(wave_levels_for(WAVE_FRAMES.len()), WAVE_FRAMES[0]);
+
+        assert!(wave_bar_rects(0.0, 10.0, RESTING_LEVELS).is_none());
+        assert!(wave_bar_rects(10.0, 0.0, RESTING_LEVELS).is_none());
+
+        let resting = wave_bar_rects(10.0, 10.0, RESTING_LEVELS).unwrap();
+        // bar_w = 10 / 5 = 2.0, x lần lượt 0.0, 4.0, 8.0, radius = 1.0
+        assert_eq!(
+            resting[0],
+            WaveBarRect {
+                x: 0.0,
+                y: 3.75,
+                w: 2.0,
+                h: 2.5,
+                radius: 1.0
+            }
+        );
+        assert_eq!(
+            resting[1],
+            WaveBarRect {
+                x: 4.0,
+                y: 3.25,
+                w: 2.0,
+                h: 3.5,
+                radius: 1.0
+            }
+        );
+        assert_eq!(
+            resting[2],
+            WaveBarRect {
+                x: 8.0,
+                y: 3.75,
+                w: 2.0,
+                h: 2.5,
+                radius: 1.0
+            }
+        );
+
+        // Giá trị > 1.0 bị kẹp về chiều cao widget.
+        let clamped = wave_bar_rects(10.0, 10.0, [1.5, 0.0, 0.5]).unwrap();
+        assert_eq!(
+            clamped[0],
+            WaveBarRect {
+                x: 0.0,
+                y: 0.0,
+                w: 2.0,
+                h: 10.0,
+                radius: 1.0
+            }
+        );
+        assert_eq!(
+            clamped[1],
+            WaveBarRect {
+                x: 4.0,
+                y: 4.0,
+                w: 2.0,
+                h: 2.0,
+                radius: 1.0
+            }
+        );
     }
 }

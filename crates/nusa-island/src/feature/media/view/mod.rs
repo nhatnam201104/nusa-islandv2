@@ -18,6 +18,7 @@ use super::Media;
 use super::gesture::{ScrollAccumulator, ScrollAction};
 use super::mpris::PlaybackStatus;
 use super::protocol::ControlAction;
+use super::state::PlayerSnapshot;
 
 /// Class gốc bắt buộc trên mọi widget đỉnh trả về từ `build_collapsed`, `build_view`, `build_home_slot`.
 pub(super) const CSS_ROOT: &str = "nusa-media";
@@ -79,6 +80,19 @@ pub(super) fn ensure_css(widget: &impl IsA<gtk::Widget>) {
     gtk::style_context_add_provider_for_display(&display, &provider, CSS_PRIORITY);
 }
 
+/// Kiểm tra thao tác cuộn có được phép xử lý theo trạng thái player hiện tại hay không.
+pub(super) fn should_handle_scroll(snap: &PlayerSnapshot, require_playing: bool) -> bool {
+    snap.has_player && (!require_playing || snap.status == PlaybackStatus::Playing)
+}
+
+/// Quy đổi hành động cuộn thành lệnh điều khiển MPRIS.
+pub(super) fn scroll_action_to_control(action: ScrollAction) -> ControlAction {
+    match action {
+        ScrollAction::Next => ControlAction::Next,
+        ScrollAction::Prev => ControlAction::Prev,
+    }
+}
+
 /// Gắn `EventControllerScroll` (`BOTH_AXES`) dùng chung một `ScrollAccumulator` để cuộn đổi bài.
 /// Khi `require_playing` là `true` (dạng thu gọn), chỉ xử lý cuộn khi media đang giữ activity (`Playing`).
 pub(super) fn attach_scroll_controller(
@@ -90,10 +104,7 @@ pub(super) fn attach_scroll_controller(
     let scroll = gtk::EventControllerScroll::new(gtk::EventControllerScrollFlags::BOTH_AXES);
     scroll.connect_scroll(move |ctrl, dx, dy| {
         let snap = media.snapshot();
-        if !snap.has_player {
-            return glib::Propagation::Proceed;
-        }
-        if require_playing && snap.status != PlaybackStatus::Playing {
+        if !should_handle_scroll(&snap, require_playing) {
             return glib::Propagation::Proceed;
         }
         let is_discrete = ctrl.unit() == gdk::ScrollUnit::Wheel
@@ -110,16 +121,64 @@ pub(super) fn attach_scroll_controller(
             snap.can.prev,
         );
         match action {
-            Some(ScrollAction::Next) => {
-                media.send_command(ControlAction::Next);
-                glib::Propagation::Stop
-            }
-            Some(ScrollAction::Prev) => {
-                media.send_command(ControlAction::Prev);
+            Some(act) => {
+                media.send_command(scroll_action_to_control(act));
                 glib::Propagation::Stop
             }
             None => glib::Propagation::Proceed,
         }
     });
     widget.add_controller(scroll);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn css_is_strictly_scoped_and_avoids_button_rules() {
+        for raw_line in CSS.lines() {
+            let line = raw_line.trim();
+            if line.is_empty() || !line.contains('{') {
+                continue;
+            }
+            let selector_part = line.split('{').next().unwrap_or("");
+            for sel in selector_part.split(',') {
+                let trimmed = sel.trim();
+                assert!(
+                    trimmed.starts_with(".nusa-media"),
+                    "selector không cô lập dưới .nusa-media: {trimmed}"
+                );
+                assert!(
+                    !trimmed.contains("button"),
+                    "không được dùng rule cho gtk::Button: {trimmed}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn scroll_gating_and_action_mapping_work_without_gtk() {
+        let mut snap = PlayerSnapshot::default();
+        assert!(!should_handle_scroll(&snap, false));
+        assert!(!should_handle_scroll(&snap, true));
+
+        snap.has_player = true;
+        snap.status = PlaybackStatus::Paused;
+        assert!(should_handle_scroll(&snap, false));
+        assert!(!should_handle_scroll(&snap, true));
+
+        snap.status = PlaybackStatus::Playing;
+        assert!(should_handle_scroll(&snap, false));
+        assert!(should_handle_scroll(&snap, true));
+
+        assert_eq!(
+            scroll_action_to_control(ScrollAction::Next),
+            ControlAction::Next
+        );
+        assert_eq!(
+            scroll_action_to_control(ScrollAction::Prev),
+            ControlAction::Prev
+        );
+    }
 }

@@ -14,10 +14,11 @@ use super::super::gesture::ScrollAccumulator;
 use super::super::mpris::PlaybackStatus;
 use super::super::protocol::ControlAction;
 use super::super::state::PlayerSnapshot;
-use super::super::{Media, now_ms};
+use super::super::{Media, MediaLifecycle, now_ms};
+use super::music::timeline_display;
 use super::parts::{
-    ArtWidget, IconActionButton, ProgressWidget, can_toggle_playback, format_timeline, make_label,
-    place, place_center, place_text,
+    ArtWidget, IconActionButton, ProgressWidget, can_toggle_playback, make_label, place,
+    place_center, place_text,
 };
 use super::{CSS_ROOT, attach_scroll_controller, ensure_css};
 use crate::feature::HomeSlot;
@@ -28,6 +29,68 @@ const ART_RADIUS_RATIO: f64 = 0.12;
 const TRANSPORT_Y: f64 = 90.0;
 const TIMELINE_Y: f64 = 115.0;
 const TICK_INTERVAL_MS: u64 = 1000;
+
+/// Dữ liệu hiển thị thuần cho `HomeSlot::Media`, tách khỏi GTK để unit test đầy đủ.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct HomeSlotViewModel {
+    pub title: String,
+    pub artist: String,
+    pub art_path: Option<String>,
+    pub play_icon: &'static str,
+    pub can_play_pause: bool,
+    pub can_prev: bool,
+    pub can_next: bool,
+    pub show_timeline: bool,
+    pub elapsed: String,
+    pub remaining: String,
+    pub ratio: f64,
+}
+
+impl HomeSlotViewModel {
+    pub(super) fn from_snapshot(snap: &PlayerSnapshot, now_ms: u64) -> Self {
+        let (elapsed, remaining, ratio, show_timeline) = timeline_display(snap, now_ms);
+        if !snap.has_player {
+            return Self {
+                title: snap.title.clone(),
+                artist: snap.artist.clone(),
+                art_path: None,
+                play_icon: "media-playback-start-symbolic",
+                can_play_pause: false,
+                can_prev: false,
+                can_next: false,
+                show_timeline,
+                elapsed,
+                remaining,
+                ratio,
+            };
+        }
+        Self {
+            title: snap.title.clone(),
+            artist: snap.artist.clone(),
+            art_path: snap.art_path.clone(),
+            play_icon: if snap.status == PlaybackStatus::Playing {
+                "media-playback-pause-symbolic"
+            } else {
+                "media-playback-start-symbolic"
+            },
+            can_play_pause: can_toggle_playback(snap),
+            can_prev: snap.can.prev,
+            can_next: snap.can.next,
+            show_timeline,
+            elapsed,
+            remaining,
+            ratio,
+        }
+    }
+}
+
+/// Timer 1 Hz của `HomeSlot::Media` chỉ chạy khi ô đang hiện, layer hiện và đang `Playing`.
+pub(super) fn should_run_home_timer(snap: &PlayerSnapshot, lifecycle: MediaLifecycle) -> bool {
+    lifecycle.home_slot_active
+        && lifecycle.visible
+        && snap.has_player
+        && snap.status == PlaybackStatus::Playing
+}
 
 /// Dựng widget ô Media trên màn home (`224 × 146`).
 pub(in crate::feature::media) fn build(media: &Media) -> gtk::Widget {
@@ -96,19 +159,11 @@ pub(in crate::feature::media) fn build(media: &Media) -> gtk::Widget {
         let remaining = remaining.clone();
         let progress = progress.clone();
         move |snap: &PlayerSnapshot| {
-            if snap.has_player && snap.length_ms.is_some() {
-                let pos = snap.position_at(now_ms());
-                let (el_s, rem_s, ratio) = format_timeline(pos, snap.length_ms);
-                elapsed.set_text(&el_s);
-                remaining.set_text(&rem_s);
-                progress.set_ratio(ratio);
-                progress.set_visible(true);
-            } else {
-                elapsed.set_text("");
-                remaining.set_text("");
-                progress.set_ratio(0.0);
-                progress.set_visible(false);
-            }
+            let (el_s, rem_s, ratio, visible) = timeline_display(snap, now_ms());
+            elapsed.set_text(&el_s);
+            remaining.set_text(&rem_s);
+            progress.set_ratio(ratio);
+            progress.set_visible(visible);
         }
     };
 
@@ -121,28 +176,20 @@ pub(in crate::feature::media) fn build(media: &Media) -> gtk::Widget {
         let next_btn = next_btn.clone();
         let update_timeline = update_timeline.clone();
         move |snap: &PlayerSnapshot| {
-            art.set_art_path(snap.art_path.as_deref());
-            title.set_text(&snap.title);
-            artist.set_text(&snap.artist);
+            let vm = HomeSlotViewModel::from_snapshot(snap, now_ms());
+            art.set_art_path(vm.art_path.as_deref());
+            title.set_text(&vm.title);
+            artist.set_text(&vm.artist);
 
-            if !snap.has_player {
-                prev_btn.set_enabled(false);
-                play_btn.set_icon_name("media-playback-start-symbolic");
-                play_btn.set_enabled(false);
-                next_btn.set_enabled(false);
-            } else {
+            if snap.has_player {
                 prev_btn.clear_dim();
-                prev_btn.set_enabled(snap.can.prev);
                 play_btn.clear_dim();
-                play_btn.set_icon_name(if snap.status == PlaybackStatus::Playing {
-                    "media-playback-pause-symbolic"
-                } else {
-                    "media-playback-start-symbolic"
-                });
-                play_btn.set_enabled(can_toggle_playback(snap));
                 next_btn.clear_dim();
-                next_btn.set_enabled(snap.can.next);
             }
+            prev_btn.set_enabled(vm.can_prev);
+            play_btn.set_icon_name(vm.play_icon);
+            play_btn.set_enabled(vm.can_play_pause);
+            next_btn.set_enabled(vm.can_next);
 
             update_timeline(snap);
         }
@@ -163,10 +210,7 @@ pub(in crate::feature::media) fn build(media: &Media) -> gtk::Widget {
             };
             let lc = media.lifecycle();
             let snap = media.snapshot();
-            let should_run = lc.home_slot_active
-                && lc.visible
-                && snap.has_player
-                && snap.status == PlaybackStatus::Playing;
+            let should_run = should_run_home_timer(&snap, lc);
             if should_run {
                 if timer.borrow().is_none() {
                     let media_tick = media.clone();
@@ -229,4 +273,66 @@ pub(in crate::feature::media) fn build(media: &Media) -> gtk::Widget {
     attach_scroll_controller(&fixed, media.clone(), scroll_acc, false);
 
     fixed.upcast()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::feature::media::mpris::CanControls;
+
+    #[test]
+    fn home_slot_view_model_handles_empty_and_active_states() {
+        let empty = HomeSlotViewModel::from_snapshot(&PlayerSnapshot::default(), 5000);
+        assert_eq!(empty.title, "Không có gì đang phát");
+        assert_eq!(empty.artist, "");
+        assert!(!empty.can_play_pause && !empty.can_prev && !empty.can_next);
+        assert!(!empty.show_timeline);
+
+        let snap = PlayerSnapshot {
+            has_player: true,
+            player_name: Some("nusatest".into()),
+            status: PlaybackStatus::Playing,
+            title: "Bài Home".into(),
+            artist: "Ca Sĩ".into(),
+            album: String::new(),
+            art_path: Some("/tmp/cover.png".into()),
+            length_ms: Some(100_000),
+            position_ms: 20_000,
+            at_ms: 1000,
+            rate: 1.0,
+            can: CanControls {
+                play: true,
+                pause: true,
+                next: true,
+                prev: true,
+                seek: false,
+                shuffle: false,
+            },
+            shuffle: false,
+        };
+        let vm = HomeSlotViewModel::from_snapshot(&snap, 6000);
+        assert_eq!(vm.play_icon, "media-playback-pause-symbolic");
+        assert!(vm.can_play_pause && vm.can_prev && vm.can_next);
+        assert_eq!(vm.elapsed, "0:25");
+        assert_eq!(vm.remaining, "-1:15");
+        assert!((vm.ratio - 0.25).abs() < 1e-6);
+
+        let lc_on = MediaLifecycle {
+            visible: true,
+            home_slot_active: true,
+            ..MediaLifecycle::default()
+        };
+        assert!(should_run_home_timer(&snap, lc_on));
+        assert!(!should_run_home_timer(
+            &snap,
+            MediaLifecycle {
+                home_slot_active: false,
+                ..lc_on
+            }
+        ));
+        assert!(!should_run_home_timer(
+            &PlayerSnapshot::default(),
+            lc_on
+        ));
+    }
 }
