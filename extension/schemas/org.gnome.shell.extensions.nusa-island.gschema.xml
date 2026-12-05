@@ -47,6 +47,11 @@
     <!-- ====================================================================== -->
 
     <!-- feature: system (Mốc 3) — bắt đầu -->
+    <key name="system-takeover-osd" type="b">
+      <default>true</default>
+      <summary>Take over GNOME OSD in the collapsed notch</summary>
+      <description>Suppress the native GNOME Shell OSD on the primary monitor and show it in the notch when the notch layer is visible.</description>
+    </key>
     <!-- feature: system (Mốc 3) — kết thúc -->
 
     <!-- ====================================================================== -->
