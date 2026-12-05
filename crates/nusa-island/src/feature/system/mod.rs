@@ -2,6 +2,7 @@
 
 pub mod meters;
 pub mod protocol;
+pub mod state;
 
 use super::{Feature, FeatureId};
 
