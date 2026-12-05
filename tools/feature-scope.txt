@@ -1,0 +1,35 @@
+# Bảng phạm vi file được phép sửa của từng feature (nền chung Ghi chú T10, Mốc 2 B3).
+# Cú pháp: `<feature|shared> <glob>` (`**` khớp nhiều cấp thư mục, `*` khớp trong một cấp).
+# Mọi file không nằm trong danh sách của feature và không thuộc `shared` là lõi → lỗi khi kiểm.
+
+media crates/nusa-island/src/feature/media/**
+media extension/features/media.js
+media tests/unit/media*
+media tests/headless/harness/media*
+media docs/milestone-2-plan.md
+
+system crates/nusa-island/src/feature/system/**
+system extension/features/system.js
+system tests/unit/system*
+system tests/headless/harness/system*
+system docs/milestone-3-plan.md
+
+clipboard crates/nusa-island/src/feature/clipboard/**
+clipboard extension/features/clipboard.js
+clipboard tests/unit/clipboard*
+clipboard tests/headless/harness/clipboard*
+clipboard docs/milestone-4-plan.md
+
+lockscreen extension/features/lockscreen.js
+lockscreen tests/unit/lockscreen*
+lockscreen tests/headless/harness/lockscreen*
+lockscreen docs/milestone-5-plan.md
+
+# File chung: chỉ cảnh báo, vẫn trả mã 0 để người review kiểm phần sửa nằm đúng mục/khối của mình.
+shared Cargo.toml
+shared Cargo.lock
+shared docs/protocol.md
+shared extension/schemas/org.gnome.shell.extensions.nusa-island.gschema.xml
+shared docs/decisions.md
+shared docs/perf-baseline.md
+shared README.md

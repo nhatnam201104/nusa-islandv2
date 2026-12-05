@@ -273,9 +273,9 @@ pub struct CollapsedParts {
 /// Mọi feature của bản dựng, theo thứ tự quyết định 2. Thêm feature thì thêm một dòng ở đây.
 pub fn registry() -> Vec<Rc<dyn Feature>> {
     let features: Vec<Rc<dyn Feature>> = vec![
-        Rc::new(media::Media),
-        Rc::new(system::System),
-        Rc::new(clipboard::Clipboard),
+        Rc::new(media::Media::new()),
+        Rc::new(system::System::new()),
+        Rc::new(clipboard::Clipboard::new()),
     ];
     #[cfg(debug_assertions)]
     let features = if demo::is_enabled() {
@@ -297,9 +297,9 @@ pub fn registry() -> Vec<Rc<dyn Feature>> {
 #[cfg(debug_assertions)]
 pub fn registry_with_demo(on_fill: Rc<dyn Fn(HomeSlot, bool)>) -> Vec<Rc<dyn Feature>> {
     let features: Vec<Rc<dyn Feature>> = vec![
-        Rc::new(media::Media),
-        Rc::new(system::System),
-        Rc::new(clipboard::Clipboard),
+        Rc::new(media::Media::new()),
+        Rc::new(system::System::new()),
+        Rc::new(clipboard::Clipboard::new()),
     ];
     if demo::is_enabled() {
         [

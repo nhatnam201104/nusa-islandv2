@@ -33,15 +33,51 @@ Quyết định 11: pipe stdin/stdout, **mỗi dòng một object JSON**, có tr
 
 ## media (Mốc 2)
 
-Chưa có tin. Kế hoạch: `docs/milestone-2-plan.md` Ghi chú T1 (`media.state`, `media.control`).
+Kế hoạch: `docs/milestone-2-plan.md` Ghi chú T1 (`media.state`, `media.control`).
+
+### Extension → Rust (stdin — media)
+
+<!-- media:in -->
+Chưa có tin.
+
+### Rust → extension (stdout — media)
+
+<!-- media:out -->
+Chưa có tin.
+
+---
 
 ## system (Mốc 3)
 
+Kế hoạch: Mốc 3 (`system.*`, OSD và mixer).
+
+### Extension → Rust (stdin — system)
+
+<!-- system:in -->
 Chưa có tin.
+
+### Rust → extension (stdout — system)
+
+<!-- system:out -->
+Chưa có tin.
+
+---
 
 ## clipboard (Mốc 4)
 
+Kế hoạch: Mốc 4 (`clipboard.*`).
+
+### Extension → Rust (stdin — clipboard)
+
+<!-- clipboard:in -->
 Chưa có tin.
+
+### Rust → extension (stdout — clipboard)
+
+<!-- clipboard:out -->
+Chưa có tin.
+
+---
 
 ## lockscreen (Mốc 5)
 

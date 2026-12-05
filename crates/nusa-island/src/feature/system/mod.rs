@@ -7,7 +7,14 @@ use super::{Feature, FeatureId};
 /// Tiền tố tên tin của feature: `system.<tên>` (nền chung Q1).
 pub const PREFIX: &str = "system";
 
+#[derive(Default)]
 pub struct System;
+
+impl System {
+    pub fn new() -> Self {
+        Self
+    }
+}
 
 impl Feature for System {
     fn id(&self) -> FeatureId {
