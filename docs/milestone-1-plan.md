@@ -81,6 +81,15 @@ Mỗi việc xong khi **lệnh kiểm** ở cột cuối chạy đạt.
 | T8 | `Makefile`: `build`, `install`, `uninstall`, `backup`, `restore`, `test` (cargo + headless). `uninstall` trả đồng hồ, gỡ khỏi `enabled-extensions`, xoá binary/schema | Trên máy này: install → đăng nhập lại → uninstall → không còn file nào, `enabled-extensions` như trước |
 | T9 | Checklist phiên thật (bản sản phẩm), ảnh duyệt ở eDP-1 144 Hz và DP-2 60 Hz | Toàn bộ mục checklist được đánh dấu |
 
+### Ghi chú T8: cài đặt
+
+`Makefile` gọi `tools/install/{install,uninstall,backup,restore}.sh` (dùng chung `common.sh`).
+- `install` cài bản copy, không symlink. Binary được chép ra file tạm rồi đổi tên, nên cài đè được khi tiến trình cũ đang chạy. Extension được dựng ở thư mục tạm rồi thay một lần. Chỉ thêm UUID vào cuối `enabled-extensions` và bỏ khỏi `disabled-extensions`, thứ tự còn lại giữ nguyên. Từ chối cài khi spike đang bật, vì hai bên chiếm cùng chỗ và cùng dời đồng hồ.
+- `uninstall` tắt extension trong shell đang chạy (trả đồng hồ, kill tiến trình), bỏ UUID khỏi hai danh sách, xoá extension, binary, `~/.local/share/nusa-island` và cài đặt dconf.
+- `backup` ghi `manifest.txt` + `settings.ini` (dconf dump) + `data/`, quyền 600, không ghi đè file có sẵn. `restore` kiểm từng mục trong tar trước khi giải nén: chỉ nhận đúng các mục trên, từ chối đường dẫn tuyệt đối, `..`, symlink.
+
+`tests/install/run.sh` (20 check, sandbox HOME/XDG/dconf riêng) kiểm cả việc **bản đã cài** nạp được trong gnome-shell headless với `client-path` mặc định, để bắt lỗi thiếu file trong danh sách cài. Lỗi bắt được khi viết: máy mới chưa có `~/.local/share/gnome-shell/extensions` thì `mktemp` hỏng.
+
 ### Ghi chú T6: kính
 
 `extension/glass.js` có 5 actor mang `Shell.BlurEffect` (BACKGROUND, radius 14): một mảnh thân và 4 dải xấp xỉ góc bo dưới. Chúng là con của layer notch, nằm dưới actor giữ cửa sổ (`NotchLayer.addUnderlay`), nên tự đi theo translation khi ghép thanh, tự ẩn cùng layer khi overview/fullscreen, và không bao giờ đè lên notch dù Mutter restack. Kính ẩn ngay khi nhận `null` (Rust gửi `null` ở lúc đổi đích, trước khung chuyển động đầu tiên) và hiện bằng fade-in 120 ms khi nhận dải. Khoá GSettings `glass` tắt/bật kính ngay, không cần bật lại extension.
