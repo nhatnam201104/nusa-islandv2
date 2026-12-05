@@ -1,0 +1,17 @@
+# Rust
+/target/
+**/target/
+
+# Python
+__pycache__/
+*.pyc
+
+# Kết quả spike (ảnh chụp, log, report sinh ra khi chạy)
+spikes/**/out/
+spikes/**/out-*/
+
+# Editor / OS
+.vscode/
+.idea/
+*.swp
+.DS_Store
