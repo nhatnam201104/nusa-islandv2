@@ -670,4 +670,138 @@ mod tests {
         let (_s2, fx2) = s1.apply(SystemEvent::UserAudioCmd(cmd.clone()), 200);
         assert_eq!(fx2, vec![SystemEffect::Send(cmd)]);
     }
+
+    #[test]
+    fn desktop_without_battery_and_multi_device_bt_and_unsorted_apps_edge_cases() {
+        // 1. Desktop không có pin: đổi on_battery, tụt qua 20%/10% và NaN tuyệt đối không phát OSD.
+        let mut desktop = SystemState::new();
+        for (idx, (on_bat, pct, init)) in [
+            (false, 0.0, true),
+            (true, 50.0, false),
+            (true, 19.0, false),
+            (true, 5.0, false),
+            (false, f64::NAN, false),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let (next, fx) = desktop.apply(
+                SystemEvent::PowerUpdate {
+                    is_present: false,
+                    on_battery: on_bat,
+                    percentage: pct,
+                    is_initial: init,
+                },
+                (idx as u64 + 1) * 100,
+            );
+            assert!(fx.is_empty(), "desktop không pin không được phát OSD ở bước {idx}");
+            desktop = next;
+        }
+
+        // 2. BlueZ nhiều thiết bị: cập nhật % pin thiết bị đang kết nối không bắn lại OSD,
+        // đồng thời thiết bị thứ 2 kết nối/ngắt kết nối vẫn giữ đúng pin mới nhất.
+        let bt1 = |connected: bool, battery: Option<u8>| BtDevice {
+            path: "/org/bluez/hci0/dev_11".into(),
+            name: "Buds".into(),
+            connected,
+            battery,
+        };
+        let bt2 = |connected: bool, battery: Option<u8>| BtDevice {
+            path: "/org/bluez/hci0/dev_22".into(),
+            name: "Keyboard".into(),
+            connected,
+            battery,
+        };
+        let (b1, fx_b1) = SystemState::new().apply(
+            SystemEvent::BluetoothUpdate {
+                devices: vec![bt1(true, Some(90)), bt2(false, Some(60))],
+                is_initial: true,
+            },
+            100,
+        );
+        assert!(fx_b1.is_empty());
+
+        // dev_11 đổi pin 90 -> 20, dev_22 kết nối → chỉ phát OSD kết nối cho Keyboard.
+        let (b2, fx_b2) = b1.apply(
+            SystemEvent::BluetoothUpdate {
+                devices: vec![bt1(true, Some(20)), bt2(true, Some(60))],
+                is_initial: false,
+            },
+            200,
+        );
+        assert!(matches!(
+            fx_b2.as_slice(),
+            [
+                SystemEffect::UpdateCollapsedView(OsdDisplay::Bluetooth {
+                    name,
+                    connected: true,
+                    battery: Some(60),
+                }),
+                _
+            ] if name == "Keyboard"
+        ));
+
+        // dev_11 đổi pin tiếp 20 -> 15 (không đổi trạng thái kết nối) → 0 effect.
+        let (b3, fx_b3) = b2.apply(
+            SystemEvent::BluetoothUpdate {
+                devices: vec![bt1(true, Some(15)), bt2(true, Some(60))],
+                is_initial: false,
+            },
+            300,
+        );
+        assert!(fx_b3.is_empty());
+
+        // dev_11 ngắt kết nối → OSD ngắt phải mang mức pin 15 mới nhất.
+        let (_b4, fx_b4) = b3.apply(
+            SystemEvent::BluetoothUpdate {
+                devices: vec![bt1(false, Some(15)), bt2(true, Some(60))],
+                is_initial: false,
+            },
+            400,
+        );
+        assert!(matches!(
+            fx_b4.as_slice(),
+            [
+                SystemEffect::UpdateCollapsedView(OsdDisplay::Bluetooth {
+                    name,
+                    connected: false,
+                    battery: Some(15),
+                }),
+                _
+            ] if name == "Buds"
+        ));
+
+        // 3. >2 app giữ nguyên thứ tự không sắp xếp theo ID và nhận biết khi đổi thứ tự.
+        let mk = |id: u32, name: &str| WireAudioNode {
+            id,
+            name: name.into(),
+            volume: 0.5,
+            muted: false,
+            icon: None,
+        };
+        let (a1, fx_a1) = SystemState::new().apply(
+            SystemEvent::AudioState {
+                master: None,
+                apps: vec![mk(40, "D"), mk(10, "A"), mk(30, "C"), mk(20, "B")],
+            },
+            100,
+        );
+        assert!(matches!(
+            fx_a1.as_slice(),
+            [SystemEffect::UpdateMixerView(audio)]
+                if audio.apps.iter().map(|n| n.id).collect::<Vec<_>>() == vec![40, 10, 30, 20]
+        ));
+        let (_a2, fx_a2) = a1.apply(
+            SystemEvent::AudioState {
+                master: None,
+                apps: vec![mk(10, "A"), mk(40, "D"), mk(30, "C"), mk(20, "B")],
+            },
+            200,
+        );
+        assert!(matches!(
+            fx_a2.as_slice(),
+            [SystemEffect::UpdateMixerView(audio)]
+                if audio.apps.iter().map(|n| n.id).collect::<Vec<_>>() == vec![10, 40, 30, 20]
+        ));
+    }
 }

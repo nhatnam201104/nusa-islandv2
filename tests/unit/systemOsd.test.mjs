@@ -294,3 +294,41 @@ test('destroy() unconditionally restores original show and showAll methods', () 
     assert.equal(env.origShowCalls.length, 1);
     assert.equal(env.origShowAllCalls.length, 1);
 });
+
+test('adversarial OSD inputs: non-zero primaryIndex, null/NaN/1.5 levels, and rapid create->destroy before import resolves', async () => {
+    // Màn hình chính ở index = 1 trong hệ 3 màn hình: show() chỉ màn phụ 0 không chặn, showAll() chỉ huỷ window 1.
+    const env = makeFakeShell({primaryIndex: 1, monitorCount: 3});
+    const sent = [];
+    const {entries, log} = makeLog();
+    const feat = create({send: m => sent.push(m), log, settings: null, shell: env.shell});
+
+    // Chỉ màn phụ 0 -> đẩy sang origShow, không gửi system.osd.
+    env.osdWindowManager.show(makeIcon(['audio-volume-medium-symbolic']), null, [{level: 0.4, maxLevel: 1}]);
+    assert.equal(sent.length, 0);
+    assert.equal(env.origShowCalls.length, 1);
+
+    // Màn chính 1 với level=null, 1.5, NaN đều chuẩn hoá an toàn.
+    env.osdWindowManager.show(makeIcon(['audio-volume-muted-symbolic']), 'Muted', {1: {level: null}});
+    env.osdWindowManager.show(makeIcon(['audio-volume-high-symbolic']), 'Boost', {1: {level: 1.5, maxLevel: 1.5}});
+    env.osdWindowManager.show(makeIcon(['display-brightness-symbolic']), null, {1: {level: Number.NaN}});
+    assert.deepEqual(sent.map(m => m.level), [0.0, 1.5, 0.0]);
+    assert.deepEqual(env.cancelledWindows, [1, 1, 1]);
+
+    // showAll() khi primaryIndex=1 chỉ huỷ window 1 và vẽ window 0, 2.
+    env.osdWindowManager.showAll(makeIcon(['display-brightness-symbolic']), null, Number.NaN, 1);
+    assert.equal(sent.at(-1).level, 0.0);
+    assert.deepEqual(env.cancelledWindows, [1, 1, 1, 1]);
+    assert.deepEqual(env.nativeShown.map(x => x.idx), [0, 2]);
+    assert.equal(env.origShowAllCalls.length, 0);
+
+    feat.destroy();
+
+    // create({shell: null}) rồi destroy() ngay trước khi async import() kết thúc: không reject và không log info+.
+    const rapidLogs = makeLog();
+    const rapid = create({send: () => {}, log: rapidLogs.log, settings: null, shell: null});
+    rapid.destroy();
+    await new Promise(resolve => setTimeout(resolve, 10));
+    const nonDebugRapid = rapidLogs.entries.filter(([lvl]) => lvl !== 'debug');
+    assert.equal(nonDebugRapid.length, 0);
+    assert.equal(entries.filter(([lvl]) => lvl !== 'debug').length, 0);
+});

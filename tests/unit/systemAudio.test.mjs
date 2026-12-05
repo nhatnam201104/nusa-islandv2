@@ -286,3 +286,46 @@ test('mixer wiring emits initial state, coalesces updates, resyncs onClientReady
     assert.equal(sink.pushCalls.length, prevPushCount);
     assert.equal(sent.length, 4);
 });
+
+test('Gvc null defaultSink and volMaxNorm=0 guard onMessage and audio_state without PII logs', () => {
+    const app = makeFakeStream({id: 22, name: 'PrivateBrowserTitle', volume: 32768, icon: 'browser'});
+    const control = makeFakeControl({state: 1, volMaxNorm: 0, defaultSink: null, sinkInputs: [app]});
+    const manual = makeManualScheduler();
+    const sent = [];
+    const {entries, log} = makeLog();
+
+    const feat = create({
+        send: m => sent.push(m),
+        log,
+        settings: null,
+        shell: {
+            Main: {
+                osdWindowManager: null,
+                overview: makeSignalTarget({visible: false}),
+                layoutManager: makeSignalTarget({primaryIndex: 0, primaryMonitor: {inFullscreen: false}}),
+            },
+            mixerControl: control,
+            scheduler: manual.scheduler,
+        },
+    });
+
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].master, null);
+    assert.equal(sent[0].apps.length, 1);
+    assert.equal(sent[0].apps[0].volume, 0);
+
+    // volMaxNorm=0 và defaultSink=null phải bỏ qua lệnh set_volume / set_stream_volume / set_mute an toàn.
+    feat.onMessage({t: 'system.audio_cmd', cmd: 'set_volume', volume: 0.6});
+    feat.onMessage({t: 'system.audio_cmd', cmd: 'set_mute', muted: true});
+    feat.onMessage({t: 'system.audio_cmd', cmd: 'set_stream_volume', id: 22, volume: 0.7});
+    assert.equal(app.pushCalls.length, 0);
+
+    // set_stream_mute vẫn hoạt động bình thường khi volMaxNorm=0.
+    feat.onMessage({t: 'system.audio_cmd', cmd: 'set_stream_mute', id: 22, muted: true});
+    assert.deepEqual(app.muteCalls, [true]);
+
+    const nonDebugLogs = entries.filter(([lvl]) => lvl !== 'debug').map(([, m]) => m).join('\n');
+    assert.equal(nonDebugLogs.includes('PrivateBrowserTitle'), false);
+
+    feat.destroy();
+});

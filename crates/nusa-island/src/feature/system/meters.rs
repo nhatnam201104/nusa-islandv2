@@ -291,4 +291,70 @@ SReclaimable:     50000 kB
         assert_eq!(snap.cpu_samples.len(), CPU_SAMPLES);
         assert_eq!(snap.ram_samples.len(), RAM_SAMPLES);
     }
+
+    #[test]
+    fn handles_extreme_proc_values_zero_totals_10_cols_and_ring_capacities() {
+        // Hỗ trợ 10 cột chuẩn Linux (có guest, guest_nice), tab/CRLF và bỏ qua cpu0.
+        let ten_col = "cpu0 1 2 3 4 5 6 7 8 9 10\r\ncpu\t1000\t0\t500\t8500\t0\t0\t0\t0\t99\t99\r\n";
+        let ticks = parse_cpu_stat(ten_col).unwrap();
+        assert_eq!(
+            ticks,
+            CpuTicks {
+                active: 1500,
+                total: 10000
+            }
+        );
+
+        // Toàn bộ bộ đếm bằng 0 → 0% và không chia cho 0.
+        let zero = parse_cpu_stat("cpu  0 0 0 0 0 0 0 0").unwrap();
+        assert_eq!(zero, CpuTicks { active: 0, total: 0 });
+        assert_eq!(cpu_percent(zero, zero), 0);
+
+        // Giá trị cực đại u64::MAX không gây tràn số hay panic.
+        let max_stat = format!("cpu  {} 100 0 0 0 0 0 0", u64::MAX);
+        let max_ticks = parse_cpu_stat(&max_stat).unwrap();
+        assert_eq!(max_ticks.active, u64::MAX);
+        assert_eq!(max_ticks.total, u64::MAX);
+        assert_eq!(cpu_percent(zero, max_ticks), 100);
+
+        // /proc/meminfo thiếu MemAvailable và thiếu Buffers/Cached/SReclaimable → vẫn tính theo MemFree.
+        assert_eq!(
+            parse_meminfo_percent("MemTotal: 1000 kB\nMemFree: 250 kB\n"),
+            Some(75)
+        );
+        // Giá trị cực đại u64::MAX và tràn tổng dự phòng không panic.
+        let huge_mem = format!(
+            "MemTotal: {} kB\nMemFree: {} kB\nBuffers: 500 kB\nCached: 500 kB\n",
+            u64::MAX,
+            u64::MAX
+        );
+        assert_eq!(parse_meminfo_percent(&huge_mem), Some(0));
+        let huge_used = format!("MemTotal: {} kB\nMemAvailable: 0 kB\n", u64::MAX);
+        assert_eq!(parse_meminfo_percent(&huge_used), Some(100));
+
+        // Kiểm tra bất biến dung lượng vòng 14 (CPU) và 10 (RAM) khi đẩy quá nhiều mẫu.
+        let mut cpu_ring = SampleRing::<CPU_SAMPLES>::new();
+        let mut ram_ring = SampleRing::<RAM_SAMPLES>::new();
+        for p in 1u8..=50 {
+            cpu_ring.push_percent(p);
+            ram_ring.push_percent(p);
+        }
+        let cpu_vec = cpu_ring.to_vec();
+        let ram_vec = ram_ring.to_vec();
+        assert_eq!(cpu_vec.len(), 14);
+        assert_eq!(ram_vec.len(), 10);
+        assert_eq!(
+            cpu_vec,
+            (37..=50).map(|p| f64::from(p) / 100.0).collect::<Vec<_>>()
+        );
+        assert_eq!(
+            ram_vec,
+            (41..=50).map(|p| f64::from(p) / 100.0).collect::<Vec<_>>()
+        );
+
+        // Bộ đệm rỗng kích thước 0 không panic.
+        let mut empty_ring = SampleRing::<0>::new();
+        empty_ring.push_percent(50);
+        assert!(empty_ring.to_vec().is_empty());
+    }
 }

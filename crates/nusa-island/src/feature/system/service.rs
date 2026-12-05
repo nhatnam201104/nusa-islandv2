@@ -1195,4 +1195,65 @@ mod tests {
             test_dbus.down();
         });
     }
+
+    #[test]
+    fn rapid_meters_and_visibility_toggling_and_drop_leave_zero_leaked_timers() {
+        run_async_test(async {
+            let test_dbus = gio::TestDBus::new(gio::TestDBusFlags::NONE);
+            test_dbus.up();
+            let addr = test_dbus.bus_address().expect("bus_address");
+            let client_conn = connect_test_bus(&addr).await;
+
+            let meters_count = Rc::new(RefCell::new(0usize));
+            let meters_c = Rc::clone(&meters_count);
+            let logs = Rc::new(RefCell::new(Vec::<(LogLevel, String)>::new()));
+            let logs_c = Rc::clone(&logs);
+
+            let service = SystemService::start_with_connection(
+                client_conn,
+                Rc::new(move |ev| {
+                    if matches!(ev, SystemEvent::MetersTick { .. }) {
+                        *meters_c.borrow_mut() += 1;
+                    }
+                }),
+                Rc::new(move |lvl, msg| logs_c.borrow_mut().push((lvl, msg))),
+            );
+
+            // Bật tắt dồn dập set_meters_active và set_visible nhiều chu kỳ liên tiếp.
+            for _ in 0..10 {
+                service.set_meters_active(true);
+                assert!(service.has_meters_timer());
+                service.set_visible(false);
+                assert!(!service.has_meters_timer());
+                service.set_visible(true);
+                assert!(service.has_meters_timer());
+                service.set_meters_active(false);
+                assert!(!service.has_meters_timer());
+            }
+
+            // Bật lại timer rồi drop(service) trực tiếp khi timer đang chạy → 0 tick sau khi drop.
+            service.set_meters_active(true);
+            assert!(service.has_meters_timer());
+            let count_before_drop = *meters_count.borrow();
+            let inner_weak = Rc::downgrade(&service.inner);
+            drop(service);
+
+            if let Some(inner) = inner_weak.upgrade() {
+                assert!(inner.borrow().subscriptions.is_empty());
+                assert!(inner.borrow().meters_timer.is_none());
+            }
+
+            // Chờ quá 1 chu kỳ 1000 ms để xác nhận timer đã bị huỷ thật sự.
+            glib::timeout_future(Duration::from_millis(1150)).await;
+            assert_eq!(*meters_count.borrow(), count_before_drop);
+
+            for (lvl, msg) in logs.borrow().iter() {
+                assert_eq!(*lvl, LogLevel::Debug, "{msg}");
+                let lower = msg.to_lowercase();
+                assert!(!lower.contains("error") && !lower.contains("failed"), "{msg}");
+            }
+
+            test_dbus.down();
+        });
+    }
 }
