@@ -27,8 +27,8 @@ Giao diện không có phase riêng: mỗi màn trong video (mẫu Python ở `s
 |---|---|
 | 1 | Khung vỏ: ghim cửa sổ, dời đồng hồ, mở/đóng, ẩn khi overview/fullscreen/khoá máy, bộ đo ngân sách hiệu năng. Cơ chế ghim theo [`spikes/notch-window`](../spikes/notch-window/README.md), kể cả các bẫy đã gặp. Kế hoạch: [`milestone-1-plan.md`](milestone-1-plan.md). **Đóng tạm 2026-12-05**, việc còn treo ở §9 của kế hoạch |
 | Nền chung | Khung feature hai phía (giao thức tiền tố, `Feature`/`Host`, `ActivityBoard`, lớp nội dung + cross-fade, thanh tab 7 icon, màn home 5 ô, router extension, `feature-scope.sh`, hướng dẫn [`adding-a-feature.md`](adding-a-feature.md)). Kế hoạch: [`foundation-plan.md`](foundation-plan.md). **Đóng tạm 2026-12-06** (T1–T10 và tài liệu T11 xong; đo hiệu năng phiên thật gộp sau Mốc 2–3), sẵn sàng chạy song song Mốc 2–4 |
-| 2 | Media (MPRIS, ảnh bìa, điều khiển, cuộn đổi bài). Màn: dạng thu gọn có sóng nhạc, màn nhạc, ô media của màn home. Kế hoạch: [`milestone-2-plan.md`](milestone-2-plan.md) |
-| 3 | Hệ thống & OSD (volume/brightness, pin, Bluetooth, mixer từng app). Màn: ô mixer và CPU/RAM của màn home |
+| 2 | Media (MPRIS, ảnh bìa, điều khiển, cuộn đổi bài). Màn: dạng thu gọn có sóng nhạc, màn nhạc, ô media của màn home. Kế hoạch: [`milestone-2-plan.md`](milestone-2-plan.md). **Đóng tạm 2026-12-06** (T0–T11 xong; chờ M2-T2/T12 đo phiên thật) |
+| 3 | Hệ thống & OSD (volume/brightness, pin, Bluetooth, mixer từng app). Màn: ô mixer và CPU/RAM của màn home. Kế hoạch: [`milestone-3-plan.md`](milestone-3-plan.md). **Đóng tạm 2026-12-06** (T0–T10 xong; chờ M3-T11 đo phiên thật và Mốc 3b `music-output`) |
 | 4 | Clipboard (watcher trong extension, lưu SQLite trong tiến trình Rust) |
 | 5 | Lock screen (St trong extension, chỉ media/timer, không lộ clipboard) |
 | 6+ | AI agents, năng suất, file, thời tiết…: sắp xếp khi tới. Màn đã có trong spike, chờ mốc: lịch + dải lịch và hẹn giờ của home (năng suất), khay tệp (file), nhắc chữ (năng suất) |
