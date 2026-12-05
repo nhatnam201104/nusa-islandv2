@@ -326,3 +326,76 @@ fn feature_messages_do_not_touch_the_model() {
     assert_eq!(after, before);
     assert!(out.is_empty());
 }
+
+mod activity {
+    use super::*;
+    use crate::feature::{ActivityKind, ActivityUpdate, FeatureId};
+
+    fn update(on: bool, kind: ActivityKind) -> ActivityUpdate {
+        ActivityUpdate { on, kind }
+    }
+
+    const LONG_ON: ActivityUpdate = ActivityUpdate {
+        on: true,
+        kind: ActivityKind::Long,
+    };
+    const OFF: ActivityUpdate = ActivityUpdate {
+        on: false,
+        kind: ActivityKind::Long,
+    };
+    const ON_MSG: Outbound = Outbound::Activity { on: true };
+    const OFF_MSG: Outbound = Outbound::Activity { on: false };
+
+    #[test]
+    fn activity_message_is_sent_only_when_on_state_changes() {
+        let (m, out) = Model::new().activity(FeatureId::Media, LONG_ON, 0);
+        assert_eq!(out, [ON_MSG]);
+        let short = update(true, ActivityKind::Short { ms: 1500 });
+        let (m, out) = m.activity(FeatureId::System, short, 10);
+        assert!(out.is_empty(), "holder changed but activity stays on");
+        let (m, out) = m.activity(FeatureId::Media, OFF, 20);
+        assert!(out.is_empty());
+        let (m, out) = m.expire_activity(1510);
+        assert_eq!(out, [OFF_MSG]);
+        let (_, out) = m.expire_activity(1600);
+        assert!(out.is_empty(), "no repeated off");
+    }
+
+    #[test]
+    fn late_timer_still_reports_off_exactly_once() {
+        let short = update(true, ActivityKind::Short { ms: 100 });
+        let (m, _) = Model::new().activity(FeatureId::System, short, 0);
+        let (m, out) = m.expire_activity(5000);
+        assert_eq!(out, [OFF_MSG]);
+        let (_, out) = m.activity(FeatureId::System, OFF, 5001);
+        assert!(out.is_empty());
+    }
+
+    #[test]
+    fn holder_and_deadline_come_from_the_board() {
+        let (m, _) = Model::new().activity(FeatureId::Media, LONG_ON, 0);
+        let short = update(true, ActivityKind::Short { ms: 1500 });
+        let (m, _) = m.activity(FeatureId::System, short, 100);
+        assert_eq!(m.activity_holder(100), Some(FeatureId::System));
+        assert_eq!(m.activity_deadline(), Some(1600));
+        let (m, _) = m.expire_activity(1600);
+        assert_eq!(m.activity_holder(1600), Some(FeatureId::Media));
+        assert_eq!(m.activity_deadline(), None);
+    }
+
+    #[test]
+    fn activity_does_not_reveal_by_itself() {
+        // Quyết định 10: extension quyết định hiện/ẩn, Rust chỉ báo.
+        let (m, _) = Model::new().activity(FeatureId::Media, LONG_ON, 0);
+        assert_eq!(m.mode(), Mode::Hidden);
+    }
+
+    #[test]
+    fn hello_repeats_activity_while_on() {
+        let (m, _) = Model::new().activity(FeatureId::Media, LONG_ON, 0);
+        let (_, out) = m.handle(&hello(1));
+        assert_eq!(out.len(), 2, "{out:?}");
+        assert!(matches!(out[0], Outbound::Ready { .. }));
+        assert_eq!(out[1], ON_MSG);
+    }
+}

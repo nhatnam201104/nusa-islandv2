@@ -12,10 +12,10 @@ use gtk::prelude::*;
 use gtk::{gio, glib, graphene, gsk};
 
 use crate::feature::host::{Host, HostPorts};
-use crate::feature::{ActivityUpdate, FeatureId, registry};
+use crate::feature::registry;
 use crate::model::{Mode, Model};
 use crate::notch::{NotchWindow, PointerHooks, StageHooks};
-use crate::protocol::{self, Inbound, LogLevel, Outbound};
+use crate::protocol::{self, Inbound, Outbound};
 
 const APP_ID: &str = "io.github.nhatnam201104.NusaIsland";
 /// Chuột rời panel mở rộng bao lâu thì thu gọn (spike, khớp video).
@@ -40,6 +40,8 @@ struct Controller {
     window: OnceCell<NotchWindow>,
     host: OnceCell<Host>,
     leave_timer: RefCell<Option<glib::SourceId>>,
+    /// Hẹn giờ duy nhất cho hạn gần nhất của bảng activity. Không có loại ngắn thì không có.
+    activity_timer: RefCell<Option<glib::SourceId>>,
     snapshots: Option<Snapshots>,
 }
 
@@ -59,6 +61,7 @@ fn activate(app: &gtk::Application) {
         window: OnceCell::new(),
         host: OnceCell::new(),
         leave_timer: RefCell::new(None),
+        activity_timer: RefCell::new(None),
         snapshots,
     });
     let window = NotchWindow::new(app, stage_hooks(&ctl), pointer_hooks(&ctl));
@@ -120,7 +123,12 @@ fn host_ports(ctl: &Rc<Controller>) -> HostPorts {
             })
         }),
         log: Rc::new(move |level, msg| with(&log, |c| c.send(&Outbound::Log { level, msg }))),
-        activity: Rc::new(move |id, update| with(&activity, |c| c.on_activity(id, update))),
+        activity: Rc::new(move |id, update| {
+            with(&activity, |c| {
+                c.dispatch(|m| m.activity(id, update, now_ms()));
+                c.schedule_activity_timer(Rc::downgrade(c));
+            })
+        }),
         select: Rc::new(move |view| with(&select, |c| c.dispatch(|m| m.select(view)))),
     }
 }
@@ -210,16 +218,24 @@ impl Controller {
         }
     }
 
-    /// Bảng activity (mới nhất thắng, nền chung Q3) là việc T3. Tới lúc đó chỉ ghi log để thấy
-    /// feature nào báo gì; các feature hiện có chưa báo activity.
-    fn on_activity(&self, id: FeatureId, update: ActivityUpdate) {
-        self.send(&Outbound::Log {
-            level: LogLevel::Debug,
-            msg: format!(
-                "{}: activity {update:?} (not shown before foundation T3)",
-                id.as_str()
-            ),
+    /// Hẹn lại timer tới hạn gần nhất của bảng activity (nền chung T3).
+    fn schedule_activity_timer(&self, weak: Weak<Controller>) {
+        if let Some(id) = self.activity_timer.take() {
+            id.remove();
+        }
+        let Some(deadline) = self.model.get().activity_deadline() else {
+            return;
+        };
+        let delay = Duration::from_millis(deadline.saturating_sub(now_ms()));
+        let id = glib::timeout_add_local_once(delay, move || {
+            with(&weak, |c| {
+                // Timer đã chạy: chỉ quên id, gỡ lại sẽ lỗi.
+                c.activity_timer.take();
+                c.dispatch(|m| m.expire_activity(now_ms()));
+                c.schedule_activity_timer(Rc::downgrade(c));
+            });
         });
+        self.activity_timer.replace(Some(id));
     }
 
     /// Chụp ở lượt idle sau, khi khung cuối đã được vẽ.
@@ -245,6 +261,11 @@ impl Controller {
             Err(e) => eprintln!("nusa-island: snapshot {} failed: {e}", path.display()),
         }
     }
+}
+
+/// Đồng hồ monotonic tính bằng ms, cho bảng activity.
+fn now_ms() -> u64 {
+    u64::try_from(glib::monotonic_time() / 1000).unwrap_or(0)
 }
 
 fn spawn_stdin_reader(ctl: Rc<Controller>) {

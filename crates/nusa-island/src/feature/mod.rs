@@ -30,6 +30,14 @@ pub enum FeatureId {
 }
 
 impl FeatureId {
+    pub const ALL: [FeatureId; 3] = [FeatureId::Media, FeatureId::System, FeatureId::Clipboard];
+    pub const COUNT: usize = Self::ALL.len();
+
+    /// Vị trí trong [`Self::ALL`], dùng làm chỉ số mảng (ví dụ `ActivityBoard`).
+    pub fn index(self) -> usize {
+        self as usize
+    }
+
     /// Tiền tố tên tin của feature, cũng là tên dùng trong log.
     pub fn as_str(self) -> &'static str {
         match self {

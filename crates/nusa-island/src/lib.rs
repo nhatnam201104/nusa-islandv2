@@ -1,5 +1,6 @@
 //! Tiến trình notch: giao diện GTK và dịch vụ nền chung một tiến trình (quyết định 6).
 
+pub mod activity;
 pub mod app;
 pub mod feature;
 pub mod metrics;

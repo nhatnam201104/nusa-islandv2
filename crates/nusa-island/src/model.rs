@@ -3,6 +3,8 @@
 //! Thuần dữ liệu, không GTK: mọi chuyển trạng thái trả về `(Model mới, tin cần gửi)`.
 //! Phần GTK (`notch`) chỉ vẽ `target_outline()` bằng animation và áp `input_rects()`.
 
+use crate::activity::ActivityBoard;
+use crate::feature::{ActivityUpdate, FeatureId};
 use crate::metrics::{TABBAR_GAP, TABBAR_HEIGHT, TABBAR_WIDTH, View};
 use crate::protocol::{DockSize, GlassRect, Inbound, LogLevel, Outbound, PROTO_VERSION};
 use crate::shape::{self, Outline, Rect};
@@ -40,6 +42,10 @@ pub struct Model {
     is_visible: bool,
     is_hovered: bool,
     last_view: View,
+    activity: ActivityBoard,
+    /// Lần cuối đã báo extension là có activity. So với cái này chứ không với bảng cũ, để hẹn giờ
+    /// tới trễ (entry đã quá hạn trước khi `expire`) vẫn báo tắt đúng một lần.
+    is_activity_reported: bool,
 }
 
 impl Default for Model {
@@ -56,6 +62,8 @@ impl Model {
             is_visible: true,
             is_hovered: false,
             last_view: View::Home,
+            activity: ActivityBoard::new(),
+            is_activity_reported: false,
         }
     }
 
@@ -89,7 +97,18 @@ impl Model {
 
     pub fn handle(self, msg: &Inbound) -> (Self, Vec<Outbound>) {
         match *msg {
-            Inbound::Hello { proto, .. } => (self, vec![hello_reply(proto)]),
+            Inbound::Hello { proto, .. } => {
+                let activity = self
+                    .is_activity_reported
+                    .then_some(Outbound::Activity { on: true });
+                (
+                    self,
+                    [Some(hello_reply(proto)), activity]
+                        .into_iter()
+                        .flatten()
+                        .collect(),
+                )
+            }
             Inbound::Open { .. } => self.with_mode(Mode::Expanded(self.last_view)),
             Inbound::Close { .. } => self.close(),
             Inbound::Toggle { .. } => match self.mode {
@@ -121,6 +140,48 @@ impl Model {
             // Controller chuyển tin của feature cho `feature::host`, không qua đây.
             Inbound::Feature(_) => (self, Vec::new()),
         }
+    }
+
+    /// Feature `id` báo activity (nền chung T3). Chỉ báo extension khi có/không có activity đổi;
+    /// ai đang giữ dạng thu gọn thì hỏi [`Self::activity_holder`].
+    pub fn activity(
+        self,
+        id: FeatureId,
+        update: ActivityUpdate,
+        now_ms: u64,
+    ) -> (Self, Vec<Outbound>) {
+        self.with_activity(self.activity.apply(id, update, now_ms), now_ms)
+    }
+
+    /// Hẹn giờ ở [`Self::activity_deadline`] tới.
+    pub fn expire_activity(self, now_ms: u64) -> (Self, Vec<Outbound>) {
+        self.with_activity(self.activity.expire(now_ms), now_ms)
+    }
+
+    pub fn activity_holder(&self, now_ms: u64) -> Option<FeatureId> {
+        self.activity.holder(now_ms)
+    }
+
+    /// Lúc cần hẹn giờ gọi [`Self::expire_activity`]. `None`: không cần timer nào.
+    pub fn activity_deadline(&self) -> Option<u64> {
+        self.activity.deadline()
+    }
+
+    fn with_activity(self, activity: ActivityBoard, now_ms: u64) -> (Self, Vec<Outbound>) {
+        let is_on = activity.holder(now_ms).is_some();
+        let out = if is_on == self.is_activity_reported {
+            Vec::new()
+        } else {
+            vec![Outbound::Activity { on: is_on }]
+        };
+        (
+            Self {
+                activity,
+                is_activity_reported: is_on,
+                ..self
+            },
+            out,
+        )
     }
 
     /// Feature xin đổi màn (`Ports::select`). Đang mở rộng thì chuyển ngay; chưa mở rộng thì
