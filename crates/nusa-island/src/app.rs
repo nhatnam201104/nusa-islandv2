@@ -12,10 +12,11 @@ use gtk::prelude::*;
 use gtk::{gio, glib, graphene, gsk};
 
 use crate::feature::host::{Host, HostPorts};
-use crate::feature::{ViewTarget, registry};
+use crate::feature::{HomeSlot, ViewTarget};
 use crate::layout::Layer;
+use crate::metrics::View;
 use crate::model::{Mode, Model};
-use crate::notch::{ContentHooks, LayerWidgets, NotchWindow, PointerHooks, StageHooks};
+use crate::notch::{ContentHooks, HomeView, LayerWidgets, NotchWindow, PointerHooks, StageHooks};
 use crate::protocol::{self, Inbound, Outbound};
 use crate::tabs::TabBar;
 
@@ -44,6 +45,8 @@ struct Controller {
     model: Cell<Model>,
     window: OnceCell<NotchWindow>,
     host: OnceCell<Host>,
+    home: OnceCell<HomeView>,
+    owner_slots: OnceCell<[Option<gtk::Widget>; HomeSlot::COUNT]>,
     leave_timer: RefCell<Option<glib::SourceId>>,
     /// Hẹn giờ duy nhất cho hạn gần nhất của bảng activity. Không có loại ngắn thì không có.
     activity_timer: RefCell<Option<glib::SourceId>>,
@@ -67,11 +70,14 @@ fn activate(app: &gtk::Application) {
         model: Cell::new(Model::new()),
         window: OnceCell::new(),
         host: OnceCell::new(),
+        home: OnceCell::new(),
+        owner_slots: OnceCell::new(),
         leave_timer: RefCell::new(None),
         activity_timer: RefCell::new(None),
         snapshots,
     });
-    let host = Host::new(registry(), host_ports(&ctl));
+    let features = build_features(&ctl);
+    let host = Host::new(features, host_ports(&ctl));
     let tabs = TabBar::new(&host.owned_views());
     ctl.model.set(Model::new().with_tabs(tabs));
     if ctl.host.set(host).is_err() {
@@ -102,14 +108,15 @@ fn stage_hooks(ctl: &Rc<Controller>) -> StageHooks {
     }
 }
 
-/// Nội dung của notch do feature dựng, qua host. Màn không có chủ (home trước T7): trống.
+/// Nội dung của notch do feature dựng, qua host. Màn home do khung dựng gồm 5 ô có chủ (T7).
 fn content_hooks(ctl: &Rc<Controller>) -> ContentHooks {
     let (build, active) = (Rc::downgrade(ctl), Rc::downgrade(ctl));
     ContentHooks {
         build: Box::new(move |layer| {
-            let host = build.upgrade()?;
-            let host = host.host.get()?;
+            let ctl = build.upgrade()?;
+            let host = ctl.host.get()?;
             match layer {
+                Layer::View(View::Home) => Some(LayerWidgets::View(ctl.ensure_home().widget())),
                 Layer::View(view) => host.build_view(view).map(LayerWidgets::View),
                 Layer::Collapsed(id) => host.build_collapsed(id).map(LayerWidgets::Collapsed),
             }
@@ -117,6 +124,7 @@ fn content_hooks(ctl: &Rc<Controller>) -> ContentHooks {
         on_active: Box::new(move |layer, on| {
             with(&active, |c| {
                 c.with_host(|h| match layer {
+                    Layer::View(View::Home) => h.set_home_active(on),
                     Layer::View(view) => {
                         if let Some(owner) = h.owner_of_view(view) {
                             h.set_active(owner, ViewTarget::View(view), on);
@@ -126,6 +134,21 @@ fn content_hooks(ctl: &Rc<Controller>) -> ContentHooks {
                 })
             })
         }),
+    }
+}
+
+fn build_features(ctl: &Rc<Controller>) -> Vec<Rc<dyn crate::feature::Feature>> {
+    #[cfg(debug_assertions)]
+    {
+        let fill = Rc::downgrade(ctl);
+        crate::feature::registry_with_demo(Rc::new(move |slot, on| {
+            with(&fill, |c| c.set_demo_home_slot(slot, on));
+        }))
+    }
+    #[cfg(not(debug_assertions))]
+    {
+        let _ = ctl;
+        crate::feature::registry()
     }
 }
 
@@ -213,6 +236,36 @@ impl Controller {
     fn with_host(&self, f: impl FnOnce(&Host)) {
         if let Some(host) = self.host.get() {
             f(host);
+        }
+    }
+
+    fn ensure_home(&self) -> &HomeView {
+        self.home.get_or_init(|| {
+            let home = HomeView::new();
+            let owners = std::array::from_fn(|i| {
+                let slot = HomeSlot::ALL[i];
+                let widget = self.host.get().and_then(|h| h.build_home_slot(slot));
+                if let Some(ref w) = widget {
+                    home.set_slot(slot, Some(w.clone()));
+                }
+                widget
+            });
+            let _ = self.owner_slots.set(owners);
+            home
+        })
+    }
+
+    #[cfg(debug_assertions)]
+    fn set_demo_home_slot(&self, slot: HomeSlot, on: bool) {
+        let home = self.ensure_home();
+        if on {
+            home.set_slot(slot, Some(crate::feature::demo::view::slot_block(slot)));
+        } else {
+            let owner = self
+                .owner_slots
+                .get()
+                .and_then(|arr| arr[slot.index()].clone());
+            home.set_slot(slot, owner);
         }
     }
 

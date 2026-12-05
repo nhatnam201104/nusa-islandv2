@@ -121,6 +121,15 @@ impl Host {
         }
     }
 
+    /// Màn home vừa hiện/ẩn: báo mọi feature đang giữ một ô trên home.
+    pub fn set_home_active(&self, on: bool) {
+        for slot in HomeSlot::ALL {
+            if let Some(owner) = self.owner_of_slot(slot) {
+                self.set_active(owner, ViewTarget::HomeSlot(slot), on);
+            }
+        }
+    }
+
     pub fn owner_of_view(&self, view: View) -> Option<FeatureId> {
         self.view_owners.get(&view).copied()
     }
@@ -144,6 +153,13 @@ impl Host {
     pub fn build_view(&self, view: View) -> Option<gtk::Widget> {
         let slot = self.slot(self.owner_of_view(view)?)?;
         self.call(slot, "build_view", |f| f.build_view(view))
+            .flatten()
+    }
+
+    /// Widget của một ô trên màn home, do chủ của ô đó dựng.
+    pub fn build_home_slot(&self, home_slot: HomeSlot) -> Option<gtk::Widget> {
+        let slot = self.slot(self.owner_of_slot(home_slot)?)?;
+        self.call(slot, "build_home_slot", |f| f.build_home_slot(home_slot))
             .flatten()
     }
 

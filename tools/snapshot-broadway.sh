@@ -65,10 +65,25 @@ demo_scenario() {
     echo "--- rest $(date +%s.%N)" >&2
     sleep 8
 }
+home_scenario() {
+    send '{"t":"hello","proto":1,"monitor":{"w":1920,"h":1080,"scale":1.0}}' 0.5
+    send '{"t":"demo.fill","slot":"media"}' 0.05
+    send '{"t":"demo.fill","slot":"timer"}' 0.05
+    send '{"t":"demo.fill","slot":"mixer"}' 0.05
+    send '{"t":"demo.fill","slot":"meters"}' 0.05
+    send '{"t":"demo.fill","slot":"week"}' 0.05
+    send '{"t":"open","reason":"click"}' 0.8
+    send '{"t":"demo.fill","slot":"timer","on":false}' 0.05
+    send '{"t":"demo.fill","slot":"mixer","on":false}' 0.05
+    send '{"t":"demo.fill","slot":"meters","on":false}' 0.05
+    send '{"t":"demo.fill","slot":"week","on":false}' 0.05
+    send '{"t":"demo.show","view":"demo"}' 0.8
+    send '{"t":"demo.show","view":"home"}' 0.8
+}
 case "$SCENARIO" in
     core) export -n NUSA_DEMO 2>/dev/null || true ;;
-    demo) export NUSA_DEMO=1 ;;
-    *) echo "unknown NUSA_SCENARIO=$SCENARIO (core|demo)" >&2; exit 2 ;;
+    demo|home) export NUSA_DEMO=1 ;;
+    *) echo "unknown NUSA_SCENARIO=$SCENARIO (core|demo|home)" >&2; exit 2 ;;
 esac
 "${SCENARIO}_scenario" | GDK_BACKEND=broadway BROADWAY_DISPLAY="$DISPLAY_NUM" NUSA_SNAPSHOT_DIR="$OUT" \
     "$ROOT/target/debug/nusa-island" >"$OUT/stdout.jsonl" 2>"$OUT/stderr.log"

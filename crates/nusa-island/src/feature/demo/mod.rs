@@ -5,14 +5,15 @@
 //! 6 tab chưa làm của Q4 ở trạng thái mờ.
 
 pub mod protocol;
-mod view;
+pub mod view;
 
 use std::cell::RefCell;
+use std::rc::Rc;
 
 use self::protocol::DemoIn;
 use super::{
     ActivityKind, ActivityUpdate, CollapsedParts, Contributions, Feature, FeatureId, FeatureIn,
-    Ports,
+    HomeSlot, Ports,
 };
 use crate::metrics::View;
 
@@ -27,6 +28,16 @@ pub fn is_enabled() -> bool {
 #[derive(Default)]
 pub struct Demo {
     ports: RefCell<Option<Ports>>,
+    on_fill: Option<Rc<dyn Fn(HomeSlot, bool)>>,
+}
+
+impl Demo {
+    pub fn with_fill(on_fill: Rc<dyn Fn(HomeSlot, bool)>) -> Self {
+        Self {
+            ports: RefCell::new(None),
+            on_fill: Some(on_fill),
+        }
+    }
 }
 
 impl Feature for Demo {
@@ -51,6 +62,11 @@ impl Feature for Demo {
                 kind: ms.map_or(ActivityKind::Long, |ms| ActivityKind::Short { ms }),
             }),
             DemoIn::Show { view } => (ports.select)(view),
+            DemoIn::Fill { slot, on } => {
+                if let Some(fill) = &self.on_fill {
+                    fill(slot, on);
+                }
+            }
         }
     }
 
@@ -129,6 +145,31 @@ mod tests {
     #[test]
     fn messages_before_start_are_ignored() {
         Demo::default().on_message(&FeatureIn::Demo(DemoIn::Show { view: View::Tray }));
+    }
+
+    #[test]
+    fn fill_message_invokes_slot_callback() {
+        let filled = Rc::new(RefCell::new(Vec::new()));
+        let rec = Rc::clone(&filled);
+        let demo = Demo::with_fill(Rc::new(move |slot, on| rec.borrow_mut().push((slot, on))));
+        demo.start(Ports {
+            send: Rc::new(|_| {}),
+            log: Rc::new(|_, _| {}),
+            activity: Rc::new(|_| {}),
+            select: Rc::new(|_| {}),
+        });
+        demo.on_message(&FeatureIn::Demo(DemoIn::Fill {
+            slot: HomeSlot::Mixer,
+            on: true,
+        }));
+        demo.on_message(&FeatureIn::Demo(DemoIn::Fill {
+            slot: HomeSlot::Mixer,
+            on: false,
+        }));
+        assert_eq!(
+            *filled.borrow(),
+            [(HomeSlot::Mixer, true), (HomeSlot::Mixer, false)]
+        );
     }
 
     #[test]

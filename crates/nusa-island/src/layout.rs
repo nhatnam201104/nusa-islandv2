@@ -2,9 +2,28 @@
 //!
 //! Gốc toạ độ của nội dung là góc trên trái **thân** panel (không tính tai), như mẫu của spike.
 
-use crate::feature::FeatureId;
+use crate::feature::{FeatureId, HomeSlot};
 use crate::metrics::{SURFACE_WIDTH, View};
 use crate::shape::{Outline, Rect};
+
+/// Bốn vạch chia dọc trên màn home 1050 × 146 (đo từ video, `views/home.py`).
+pub const HOME_DIVIDERS_X: [f64; 4] = [224.0, 483.0, 654.0, 825.0];
+pub const HOME_DIVIDER_TOP: f64 = 35.0;
+pub const HOME_DIVIDER_BOTTOM: f64 = 138.0;
+
+/// Toạ độ và cỡ của từng ô trên màn home (tính từ góc trên trái thân home 1050 × 146), nằm gọn
+/// giữa các vạch chia 1 px và không đè lên vạch chia.
+pub const fn home_slot_rect(slot: HomeSlot) -> Rect {
+    let h = View::Home.size().height;
+    let (x, w) = match slot {
+        HomeSlot::Media => (0.0, 224.0),
+        HomeSlot::Timer => (225.0, 258.0),
+        HomeSlot::Mixer => (484.0, 170.0),
+        HomeSlot::Meters => (655.0, 170.0),
+        HomeSlot::Week => (826.0, 224.0),
+    };
+    Rect { x, y: 0.0, w, h }
+}
 
 /// Một lớp nội dung của notch: một màn của panel mở rộng, hoặc dạng thu gọn của feature giữ activity.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

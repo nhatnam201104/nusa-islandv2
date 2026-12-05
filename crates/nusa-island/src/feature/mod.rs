@@ -150,6 +150,35 @@ pub enum HomeSlot {
     Week,
 }
 
+impl HomeSlot {
+    pub const ALL: [HomeSlot; 5] = [
+        HomeSlot::Media,
+        HomeSlot::Timer,
+        HomeSlot::Mixer,
+        HomeSlot::Meters,
+        HomeSlot::Week,
+    ];
+    pub const COUNT: usize = Self::ALL.len();
+
+    pub const fn index(self) -> usize {
+        self as usize
+    }
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            HomeSlot::Media => "media",
+            HomeSlot::Timer => "timer",
+            HomeSlot::Mixer => "mixer",
+            HomeSlot::Meters => "meters",
+            HomeSlot::Week => "week",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|s| s.as_str() == name)
+    }
+}
+
 /// Phần giao diện của feature vừa hiện hoặc ẩn (`Feature::set_active`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ViewTarget {
@@ -211,6 +240,12 @@ pub trait Feature {
         None
     }
 
+    /// Widget cho một ô trong `contributions().home_slots`, cỡ `layout::home_slot_rect(slot)`.
+    /// Gọi một lần khi màn home được dựng.
+    fn build_home_slot(&self, _slot: HomeSlot) -> Option<gtk::Widget> {
+        None
+    }
+
     /// Nội dung dạng thu gọn khi feature giữ activity (`contributions().collapsed`). Gọi một lần.
     fn build_collapsed(&self) -> Option<CollapsedParts> {
         None
@@ -242,6 +277,25 @@ pub fn registry() -> Vec<Rc<dyn Feature>> {
         features
     };
     features
+}
+
+/// Như [`registry`], nhưng gắn callback `on_fill` cho `demo.fill` (nền chung T7/T9, chỉ debug).
+#[cfg(debug_assertions)]
+pub fn registry_with_demo(on_fill: Rc<dyn Fn(HomeSlot, bool)>) -> Vec<Rc<dyn Feature>> {
+    let features: Vec<Rc<dyn Feature>> = vec![
+        Rc::new(media::Media),
+        Rc::new(system::System),
+        Rc::new(clipboard::Clipboard),
+    ];
+    if demo::is_enabled() {
+        [
+            features,
+            vec![Rc::new(demo::Demo::with_fill(on_fill)) as Rc<dyn Feature>],
+        ]
+        .concat()
+    } else {
+        features
+    }
 }
 
 #[cfg(test)]

@@ -3,6 +3,7 @@
 use serde::Deserialize;
 
 use super::PREFIX;
+use crate::feature::HomeSlot;
 use crate::metrics::View;
 use crate::protocol::ProtocolError;
 
@@ -12,6 +13,8 @@ pub enum DemoIn {
     Activity { on: bool, ms: Option<u32> },
     /// `demo.show {view}`: xin đổi màn qua `Ports::select`.
     Show { view: View },
+    /// `demo.fill {slot, on?}`: điền hoặc xoá (`on: false`) một ô trên màn home (T7/T9).
+    Fill { slot: HomeSlot, on: bool },
 }
 
 #[derive(Deserialize)]
@@ -26,6 +29,17 @@ struct WireShow {
     view: String,
 }
 
+fn default_true() -> bool {
+    true
+}
+
+#[derive(Deserialize)]
+struct WireFill {
+    slot: String,
+    #[serde(default = "default_true")]
+    on: bool,
+}
+
 pub fn parse(name: &str, value: &serde_json::Value) -> Result<DemoIn, ProtocolError> {
     match name {
         "activity" => {
@@ -37,6 +51,12 @@ pub fn parse(name: &str, value: &serde_json::Value) -> Result<DemoIn, ProtocolEr
             View::from_name(&w.view)
                 .map(|view| DemoIn::Show { view })
                 .ok_or_else(|| ProtocolError::Semantic(format!("unknown view `{}`", w.view)))
+        }
+        "fill" => {
+            let w: WireFill = from_value(value)?;
+            HomeSlot::from_name(&w.slot)
+                .map(|slot| DemoIn::Fill { slot, on: w.on })
+                .ok_or_else(|| ProtocolError::Semantic(format!("unknown slot `{}`", w.slot)))
         }
         _ => Err(ProtocolError::unknown_message(PREFIX, name)),
     }
@@ -85,9 +105,31 @@ mod tests {
     }
 
     #[test]
+    fn parses_fill_with_default_and_explicit_on() {
+        assert_eq!(
+            demo(r#"{"t":"demo.fill","slot":"media"}"#),
+            Ok(DemoIn::Fill {
+                slot: HomeSlot::Media,
+                on: true
+            })
+        );
+        assert_eq!(
+            demo(r#"{"t":"demo.fill","slot":"week","on":false}"#),
+            Ok(DemoIn::Fill {
+                slot: HomeSlot::Week,
+                on: false
+            })
+        );
+    }
+
+    #[test]
     fn rejects_bad_demo_messages() {
         assert!(matches!(
             demo(r#"{"t":"demo.show","view":"nope"}"#),
+            Err(ProtocolError::Semantic(_))
+        ));
+        assert!(matches!(
+            demo(r#"{"t":"demo.fill","slot":"nope"}"#),
             Err(ProtocolError::Semantic(_))
         ));
         assert!(matches!(

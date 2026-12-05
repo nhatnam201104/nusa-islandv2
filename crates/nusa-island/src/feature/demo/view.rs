@@ -2,7 +2,8 @@
 
 use gtk::prelude::*;
 
-use super::CollapsedParts;
+use super::{CollapsedParts, HomeSlot};
+use crate::layout;
 use crate::metrics::View;
 
 /// Cạnh khối đánh dấu góc.
@@ -15,6 +16,7 @@ const BLUE: Rgb = (0.25, 0.55, 1.0);
 const MAGENTA: Rgb = (0.9, 0.3, 0.8);
 const ORANGE: Rgb = (1.0, 0.62, 0.11);
 const GREEN: Rgb = (0.24, 0.86, 0.52);
+const CYAN: Rgb = (0.15, 0.82, 0.88);
 
 fn block(w: f64, h: f64, color: Rgb, is_round: bool) -> gtk::Widget {
     let area = gtk::DrawingArea::new();
@@ -63,4 +65,17 @@ pub fn collapsed() -> CollapsedParts {
         left: block(21.0, 21.0, ORANGE, true),
         right: block(10.0, 10.0, GREEN, false),
     }
+}
+
+/// Khối màu lấp đầy đúng một ô của màn home (kiểm toạ độ 5 ô ở T7/T9).
+pub fn slot_block(slot: HomeSlot) -> gtk::Widget {
+    let r = layout::home_slot_rect(slot);
+    let color = match slot {
+        HomeSlot::Media => ORANGE,
+        HomeSlot::Timer => GREEN,
+        HomeSlot::Mixer => BLUE,
+        HomeSlot::Meters => MAGENTA,
+        HomeSlot::Week => CYAN,
+    };
+    block(r.w, r.h, color, false)
 }

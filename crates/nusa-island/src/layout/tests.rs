@@ -96,3 +96,24 @@ fn member_changes_report_leavers_before_newcomers() {
     );
     assert!(member_changes(&[home], &[home]).is_empty());
 }
+
+#[test]
+fn home_slots_tile_between_the_four_dividers() {
+    let home = View::Home.size();
+    let rects: Vec<Rect> = HomeSlot::ALL.into_iter().map(home_slot_rect).collect();
+    assert_eq!(rects[0].x, 0.0);
+    for (i, &dx) in HOME_DIVIDERS_X.iter().enumerate() {
+        assert_eq!(rects[i].x + rects[i].w, dx);
+        assert_eq!(rects[i + 1].x, dx + 1.0);
+    }
+    let last = rects.last().unwrap();
+    assert_eq!(last.x + last.w, home.width);
+    for r in &rects {
+        assert_eq!((r.y, r.h), (0.0, home.height));
+        assert!(r.w > 0.0);
+    }
+    for slot in HomeSlot::ALL {
+        assert_eq!(HomeSlot::from_name(slot.as_str()), Some(slot));
+    }
+    assert_eq!(HomeSlot::from_name("nope"), None);
+}

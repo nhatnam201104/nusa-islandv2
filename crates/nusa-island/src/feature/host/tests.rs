@@ -90,6 +90,11 @@ impl Feature for Fake {
         None
     }
 
+    fn build_home_slot(&self, slot: HomeSlot) -> Option<gtk::Widget> {
+        self.record(format!("build_home_slot({slot:?})"));
+        None
+    }
+
     fn build_collapsed(&self) -> Option<crate::feature::CollapsedParts> {
         self.record("build_collapsed".into());
         None
@@ -421,4 +426,37 @@ fn panic_while_building_disables_the_feature() {
     assert!(host.build_collapsed(FeatureId::Media).is_none());
     assert_eq!(media.calls(), ["build_view(Music)"]);
     assert_eq!(rec.errors().len(), 1);
+}
+
+#[test]
+fn build_home_slot_and_set_home_active_reach_each_slot_owner() {
+    let media = Fake::with(
+        FeatureId::Media,
+        Contributions {
+            home_slots: vec![HomeSlot::Media],
+            ..Contributions::default()
+        },
+    );
+    let system = Fake::with(
+        FeatureId::System,
+        Contributions {
+            home_slots: vec![HomeSlot::Mixer, HomeSlot::Meters],
+            ..Contributions::default()
+        },
+    );
+    let (host, _) = host(&[media.clone(), system.clone()]);
+    assert!(host.build_home_slot(HomeSlot::Media).is_none());
+    assert!(host.build_home_slot(HomeSlot::Week).is_none());
+    host.set_home_active(true);
+    assert_eq!(
+        media.calls(),
+        ["build_home_slot(Media)", "set_active(HomeSlot(Media),true)"]
+    );
+    assert_eq!(
+        system.calls(),
+        [
+            "set_active(HomeSlot(Mixer),true)",
+            "set_active(HomeSlot(Meters),true)"
+        ]
+    );
 }
