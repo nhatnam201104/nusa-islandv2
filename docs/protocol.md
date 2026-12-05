@@ -82,12 +82,20 @@ Kế hoạch: Mốc 3 (`system.*`, OSD và mixer).
 ### Extension → Rust (stdin — system)
 
 <!-- system:in -->
-Chưa có tin.
+| `t` | Trường | Ý nghĩa |
+|---|---|---|
+| `system.osd` | `kind: "volume"\|"mic"\|"brightness"`, `level: f64` (`[0.0, 1.5]`), `muted?: bool`, `icon?: string\|null`, `label?: string\|null` | OSD từ GNOME Shell (`OsdWindowManager`) đẩy vào notch thu gọn (1500 ms) |
+| `system.audio_state` | `master: AudioNode\|null`, `apps: AudioNode[]` (`{id: u32, name: string, volume: f64 [0.0, 1.5], muted: bool, icon?: string\|null}`) | Trạng thái loa chính và các ứng dụng phát âm (`Gvc`) cho ô `HomeSlot::Mixer` |
 
 ### Rust → extension (stdout — system)
 
 <!-- system:out -->
-Chưa có tin.
+| `t` | Trường | Ý nghĩa |
+|---|---|---|
+| `system.audio_cmd` | `cmd: "set_volume"`, `volume: f64` | Đổi âm lượng loa chính (`[0.0, 1.5]`) |
+| `system.audio_cmd` | `cmd: "set_mute"`, `muted: bool` | Tắt/bật tiếng loa chính |
+| `system.audio_cmd` | `cmd: "set_stream_volume"`, `id: u32`, `volume: f64` | Đổi âm lượng một stream ứng dụng theo `id` |
+| `system.audio_cmd` | `cmd: "set_stream_mute"`, `id: u32`, `muted: bool` | Tắt/bật tiếng một stream ứng dụng theo `id` |
 
 ---
 
