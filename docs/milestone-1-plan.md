@@ -187,7 +187,7 @@ Mốc 1 đóng tạm ngày 2026-12-05 để chuyển sang các mốc sau. Các v
 
 | # | Việc treo | Đã có | Còn thiếu | Cần người dùng |
 |---|---|---|---|---|
-| 1 | **T7: đo lại hiệu năng** | Bộ đo `tools/perf/` + `make perf`, 19 unit test. Lần đo đầu: [`perf-baseline.md`](perf-baseline.md) | Đo lại `idle` và `frames` khi nền sạch (lần đầu bị Edge làm nhiễu). Giảm chi phí kính lúc animation ở 144 Hz xuống ≤ +1,0 điểm (đo được +4,54). 36 khung rớt phải về 0. Đo DP-2 60 Hz | Đóng Edge, VS Code và các app đang vẽ liên tục, để máy yên ~10 phút, không tắt máy |
+| 1 | **T7: hiệu năng** | Bộ đo `tools/perf/` + `make perf`, 19 unit test. Lần đo 2 (nền sạch, 22:06) đạt 5/8: [`perf-baseline.md`](perf-baseline.md) | Kính +1,78 điểm (ngưỡng 1,0; có thể do khối đầu biên dịch shader, cần khối khởi động rồi đo lại). 6 khung rớt `late_content` phải về 0. 1/40 lần notch tự đóng sớm. Đo DP-2 60 Hz | Đóng Edge, VS Code và các app đang vẽ liên tục, để máy yên ~10 phút, không tắt máy |
 | 2 | **T8: kiểm gỡ cài trên máy thật** | `make install` + đăng nhập lại đã đạt (2026-12-05 19:09). `tests/install/run.sh` đạt trong sandbox | `make uninstall` trên phiên thật: không còn file nào, `enabled-extensions` như trước khi cài, rồi cài lại | Đồng ý gỡ notch tạm thời, đăng xuất/đăng nhập |
 | 3 | **T9: checklist phiên thật** | Kịch bản headless của T4/T5 đạt | Toàn bộ mục ở §8, và ảnh duyệt ở eDP-1 144 Hz và DP-2 60 Hz | Thao tác tay từng mục (chuột, Super+L, fullscreen, cắm/rút DP-2) |
 | 4 | **T3: xem bằng mắt** | Snapshot Broadway đạt | Xem trong nested shell: vận tốc khi đổi đích giữa chừng (mở rồi đóng ngay) | Xem và xác nhận |

@@ -1,10 +1,10 @@
 # Nền hiệu năng Mốc 1 (T7)
 
-> Đo 2026-12-05 21:32–21:43 trên phiên thật, bằng `make perf` (`tools/perf/baseline.py all`).
-> Báo cáo đầy đủ: `out/perf/20261205-213259/report.json` (không commit, `out/` bị ignore).
+> Số chính: lần đo 2, 2026-12-05 22:06–22:17 trên phiên thật, bằng `make perf` (`tools/perf/baseline.py all`), lúc nền sạch.
+> Báo cáo đầy đủ: `out/perf/20261205-220638/report.json` (không commit, `out/` bị ignore).
 > Ngưỡng: [`decisions.md`](decisions.md) mục "Ngân sách hiệu năng", và ngưỡng kính của T6 trong [`milestone-1-plan.md`](milestone-1-plan.md).
 
-**Trạng thái: chưa đạt.** 5/8 ngưỡng đạt, 3 ngưỡng hỏng (xem §3). Vì vậy T7 chưa đánh ✅.
+**Trạng thái: chưa đạt.** 5/8 ngưỡng đạt, 3 ngưỡng hỏng (xem §3), nên T7 chưa đánh ✅. Mốc 1 đang đóng tạm, xem §9 của kế hoạch.
 
 ## 1. Máy và phiên
 
@@ -12,59 +12,82 @@
 |---|---|
 | Màn hình đo | eDP-1, 1920×1080 @ 144,003 Hz (màn hình chính). DP-2 60 Hz **chưa đo**, vì bộ đo chỉ đo màn hình chính |
 | Extension khác đang bật | ding, tiling-assistant, dash-to-dock, blur-my-shell, liquid-glass, hidetopbar, magic-lamp, user-theme, Battery-Health-Charging, 2 search provider |
-| Nền gnome-shell lúc notch ẩn | **16–19% CPU, ~900 wakeup/s, GPU render ~30%**. Cao gấp ~3 lần nền 5–6% ghi trong `decisions.md` sáng cùng ngày. Chưa rõ nguồn |
+| App đang mở | Chỉ terminal (ptyxis) chạy hai phiên Claude trên DP-2. Edge và VS Code đã đóng |
+| Nền gnome-shell lúc notch ẩn | **0,3–0,7% CPU, 3–11 wakeup/s, GPU ~0%** |
 
-## 2. Kết quả
+## 2. Kết quả (lần đo 2)
 
 | Chỉ số | Đo được | Ngưỡng | |
 |---|---|---|---|
-| CPU gnome-shell nhàn rỗi, extension bật so với tắt (ABBA, 60 s/khối, trung vị) | +0,516 điểm | ≤ +0,3 | ❌ (xem §3.3) |
+| CPU gnome-shell nhàn rỗi, extension bật so với tắt (ABBA, 60 s/khối, trung vị) | −0,175 điểm | ≤ +0,3 | ✅ |
 | CPU tiến trình notch nhàn rỗi (khối cao nhất) | 0,0% | ≤ 0,5% | ✅ |
 | Wakeup tiến trình notch nhàn rỗi | 0,03/s | ≤ 1/s | ✅ |
-| Khung rớt khi mở/đóng (4 khối × 20 chu kỳ × mở+đóng = 160 animation, 9235 khung) | 36 | 0 | ❌ (xem §3.2) |
-| Animation không có khung nào | 0 | 0 | ✅ |
-| Thời gian dispatch khung của Mutter, p99 (khối cao nhất) | 4,597 ms | ≤ 6,944 ms (1 chu kỳ 144 Hz) | ✅ |
-| CPU gnome-shell thêm do kính, lúc mở/đóng liên tục | +4,54 điểm | ≤ +1,0 | ❌ (xem §3.1) |
-| RSS gnome-shell tăng sau 100 chu kỳ | 0,43 MiB | ≤ 15 MiB | ✅ |
+| Khung rớt khi mở/đóng (4 khối × 20 chu kỳ × mở+đóng = 160 animation, 9210 khung) | 6 | 0 | ❌ (xem §3.2) |
+| Animation không có khung nào | 1 | 0 | ❌ (xem §3.3) |
+| Thời gian dispatch khung của Mutter, p99 (khối cao nhất) | 1,786 ms | ≤ 6,944 ms (1 chu kỳ 144 Hz) | ✅ |
+| CPU gnome-shell thêm do kính, lúc mở/đóng liên tục | +1,777 điểm | ≤ +1,0 | ❌ (xem §3.1) |
+| RSS gnome-shell tăng sau 100 chu kỳ | 0,61 MiB | ≤ 15 MiB | ✅ |
 | RSS tiến trình notch tăng sau 100 chu kỳ | 0 KiB | | |
 
 Số chi tiết theo khối:
 
 | Khối | gnome-shell CPU / GPU | notch CPU | Khung rớt (mở + đóng) |
 |---|---|---|---|
-| idle, bật | 18,05% / 30,2% | 0,0% | |
-| idle, tắt | 16,17% / 29,7% | | |
-| idle, tắt | 16,93% / 30,0% | | |
-| idle, bật | 16,08% / 30,2% | 0,0% | |
-| frames, có kính | 25,85% / 47,1% | 4,25% | 6 + 3 |
-| frames, không kính | 21,24% / 43,1% | 3,94% | 2 + 5 |
-| frames, không kính | 21,58% / 43,3% | 4,03% | 8 + 5 |
-| frames, có kính | 26,05% / 46,9% | 3,92% | 3 + 4 |
+| idle, bật | 0,32% / 0,0% | 0,0% | |
+| idle, tắt | 0,67% / 0,08% | | |
+| idle, tắt | 0,43% / 0,02% | | |
+| idle, bật | 0,43% / 0,0% | 0,0% | |
+| frames, có kính (khối đầu) | 11,27% / 3,95% | 4,78% | 0 + 0 |
+| frames, không kính | 8,30% / 3,08% | 3,75% | 1 + 1 |
+| frames, không kính | 8,72% / 3,29% | 3,75% | 2 + 1 |
+| frames, có kính | 9,30% / 3,76% | 3,75% | 1 + 0 (+1 lần đóng không có khung) |
 
 ## 3. Phân tích các ngưỡng hỏng
 
-### 3.1 Kính +4,54 điểm: hỏng thật
+### 3.1 Kính +1,78 điểm: hỏng, nhưng con số chưa chắc
 
-Hai khối có kính (25,85% và 26,05%) và hai khối không kính (21,24% và 21,58%) cho số rất sát nhau, nên độ chênh không phải do nhiễu. Ở T6, trên màn 60 Hz, chênh lệch chỉ +0,69 điểm. 144 Hz có số khung animation gấp ~2,4 lần, và mỗi khung shell phải blur lại. Cần xem lại cách kính vận hành lúc animation ở tần số quét cao (quyết định 9).
+Hai khối không kính sát nhau (8,30% và 8,72%), còn hai khối có kính lệch nhau 2 điểm (11,27% và 9,30%). Khối có kính cao hơn là khối đầu tiên dùng kính, khớp với ghi chú T6: "block đầu tiên có kính lần nào cũng cao hơn hẳn, nhiều khả năng do biên dịch shader blur". Nếu chỉ tính khối có kính thứ hai, độ chênh là +0,79 điểm, tức là đạt. Lấy trung vị như bộ đo thì +1,78, tức là hỏng. Chi phí thật nằm trong khoảng 0,8–2,8 điểm.
 
-### 3.2 36 khung rớt: có thật, không do kính
+Cần làm: cho bộ đo chạy một khối khởi động (bỏ số) trước khối có kính đầu tiên, rồi đo lại. Nếu vẫn > 1,0 thì sửa cách kính chạy lúc animation ở 144 Hz (quyết định 9).
 
-Có kính rớt 16 khung, không kính rớt 20, nên kính không phải nguyên nhân. Chia theo nguyên nhân: 18 `late_content` (nội dung tới trễ so với vblank) và 18 `slow_paint` (paint bắt đầu sớm nhưng xong muộn). 11/36 khung rớt nằm ở khung đầu tiên của animation (`at_ms` = 0). Tỉ lệ rớt ~0,4%, và p99 của khoảng cách khung vẫn là 6,966 ms. Nền shell đang bận (§1) có thể góp phần. Cần đo lại khi nền thấp mới tách được.
+### 3.2 6 khung rớt: do tiến trình notch, không do kính
 
-### 3.3 CPU nhàn rỗi +0,52 điểm: chưa kết luận
+Cả 6 khung đều thuộc loại `late_content`: khung của tiến trình notch tới trễ so với vblank, không phải shell vẽ chậm (0 `slow_paint`, dispatch p99 chỉ 1,8 ms). 5 trong 6 khung rớt nằm ở khối không kính. Tỉ lệ rớt 0,07%. Lúc animation, tiến trình notch tốn 3,7–4,8% CPU. Tiến trình notch đã vẽ theo frame clock của GTK (`add_tick_callback` trong `notch/stage.rs`), nên cần xem phần nào của một khung đôi khi vượt quá 6,9 ms: tính hình, vẽ Cairo hay đổi input region.
 
-Hai khối cùng trạng thái "bật" chênh nhau 1,97 điểm (18,05% và 16,08%), lớn gấp ~6 lần ngưỡng 0,3. Khối "bật" thứ hai còn thấp hơn cả hai khối "tắt". Với mức nhiễu này, phép đo không đủ độ phân giải để kết luận đạt hay hỏng. Tiến trình notch dùng 0,0% CPU và 0,03 wakeup/s, nên nếu có chi phí thật thì nó nằm phía extension trong shell. Cần đo lại khi nền thấp, hoặc tăng `--seconds`.
+### 3.3 1 animation không có khung: notch tự đóng sớm
+
+Trong khối có kính thứ hai, chu kỳ 7 có lần mở chạy liền 814 ms (118 khung), dài gần gấp đôi bình thường (~515 ms với kính, gồm cả fade-in). Lần đóng gửi sau đó 1 s không tạo ra khung nào. Vậy là notch đã tự mở rồi đóng ngay trong chu kỳ đó, nên lệnh đóng của bộ đo không còn gì để chạy. 39 chu kỳ còn lại bình thường.
+
+Nguyên nhân chưa rõ. Có hai nghi vấn, cả hai đều là đường đóng tự động khi con trỏ rời notch:
+- `COLLAPSE_AFTER_LEAVE` (400 ms) trong `crates/nusa-island/src/app.rs`: thu gọn khi nhận sự kiện rời con trỏ lúc đang mở rộng. Lúc notch mở rộng, input region đổi theo, nên có thể sinh ra sự kiện vào/rời giả với con trỏ đang nằm gần đó. Thời lượng 814 ms (≈ 400 ms mở + 400 ms đóng) khớp với nghi vấn này.
+- Timer ẩn của `revealPolicy` (`hide-delay` 1000 ms) trong extension.
+
+Nếu là do bộ đo mở bằng lệnh trong khi con trỏ nằm ở chỗ khác, thì người dùng thật không gặp. Nếu do sự kiện rời giả, thì người dùng sẽ thấy notch tự đóng. Cần ghi log sự kiện con trỏ để phân biệt.
 
 ## 4. Việc còn lại để đóng T7
 
-> **Hoãn (chủ dự án chốt 2026-12-05):** đo lại sau khi hoàn thành toàn bộ các mốc, không đo lại giữa chừng.
-> Khi đo: đóng Edge, VS Code và mọi app đang vẽ liên tục, để máy yên ~10 phút, không tắt máy.
+1. Thêm khối khởi động kính vào bộ đo, đo lại chi phí kính (§3.1). Nếu vẫn > 1,0 điểm thì sửa.
+2. Đưa khung rớt `late_content` về 0 (§3.2).
+3. Tìm vì sao notch tự đóng sớm 1/40 lần (§3.3).
+4. Đo DP-2 60 Hz.
 
-1. ~~Tìm nguồn của nền 16–19% CPU / 900 wakeup/s của gnome-shell.~~ Đã tìm (2026-12-05 21:50): **Microsoft Edge** được mở lúc 21:32:23, 36 s trước khi đo, và chạy suốt bản đo. Renderer của Edge tốn trung bình ~49% CPU, tiến trình GPU ~32%. Capture sysprof 5 s lúc không ai chạm máy: Mutter vẫn vẽ ~60 khung/s trên eDP-1 và ~44 khung/s trên DP-2, client commit surface ~65 lần/s, chỉ vẽ lại vài vùng nhỏ cố định. Vậy số `idle` (§3.3) là nhiễu, và một phần khung rớt (§3.2) có thể do shell phải ghép khung của Edge. **Còn phải đo lại `idle` và `frames` khi nền sạch.**
-2. Giảm chi phí kính lúc animation ở 144 Hz xuống ≤ +1,0 điểm. Nên đo lại khi nền sạch trước, để có con số chính xác.
-3. Đo DP-2 60 Hz.
+Khi đo: đóng Edge, VS Code và mọi app đang vẽ liên tục, để máy yên ~10 phút, không tắt máy.
 
-## 5. Cách đo lại
+## 5. Lần đo 1 (21:32, nền bẩn, chỉ để tham khảo)
+
+`out/perf/20261205-213259/report.json`. Edge được mở lúc 21:32:23, 36 s trước khi đo, và chạy suốt bản đo (renderer ~49% CPU, tiến trình GPU ~32%). Mutter vẽ ~60 khung/s trên eDP-1 và ~44 khung/s trên DP-2 dù không ai chạm máy. Nền gnome-shell vì vậy lên 16–19% CPU, ~900 wakeup/s, GPU 30%.
+
+| Chỉ số | Lần 1 (nền bẩn) | Lần 2 (nền sạch) |
+|---|---|---|
+| CPU shell nhàn rỗi, bật so với tắt | +0,516 (nhiễu ±2 điểm) | −0,175 |
+| Khung rớt | 36 (18 `late_content`, 18 `slow_paint`) | 6 (6 `late_content`) |
+| Dispatch p99 | 4,597 ms | 1,786 ms |
+| Kính lúc animation | +4,54 điểm | +1,78 điểm |
+| RSS shell sau 100 chu kỳ | +0,43 MiB | +0,61 MiB |
+
+Bài học: nền bận làm tăng cả chi phí kính (blur lại trên nội dung đang đổi) lẫn số khung `slow_paint`. Số của lần 1 không dùng để kết luận.
+
+## 6. Cách đo lại
 
 ```
 make test-tools                         # test phần thuần của bộ đo
@@ -73,4 +96,4 @@ tools/perf/baseline.py idle --seconds 120
 tools/perf/baseline.py frames --cycles 20
 ```
 
-Bộ đo bật/tắt extension và kính trong lúc chạy. Nếu bị dừng giữa chừng (Ctrl-C, đóng terminal, đăng xuất, tắt máy) thì nó vẫn trả cả hai về như cũ. Nếu gnome-shell không còn nhận lệnh, nó ghi thẳng vào gsettings. Đường SIGTERM đã kiểm trên phiên thật, còn đường ghi gsettings dự phòng mới có unit test cho phần tính danh sách. Lần đo trước đó (19:24) không có cơ chế này: máy tắt giữa khối "tắt", nên extension bị để ở trạng thái tắt.
+Bộ đo bật/tắt extension và kính trong lúc chạy. Nếu bị dừng giữa chừng (Ctrl-C, đóng terminal, đăng xuất, tắt máy) thì nó vẫn trả cả hai về như cũ. Nếu gnome-shell không còn nhận lệnh, nó ghi thẳng vào gsettings. Đường SIGTERM đã kiểm trên phiên thật, còn đường ghi gsettings dự phòng mới có unit test cho phần tính danh sách. Lần đo lúc 19:24 chưa có cơ chế này: máy tắt giữa khối "tắt", nên extension bị để ở trạng thái tắt.
