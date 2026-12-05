@@ -118,11 +118,23 @@ impl Model {
                 self.with_mode(Mode::Hidden)
             }
             Inbound::Reveal { .. } => (self, Vec::new()),
-            // Tin của feature không tới đây (nền chung T2 chuyển chúng cho host). Hiện các enum
-            // còn rỗng nên các nhánh này không bao giờ chạy.
-            Inbound::Media(ref m) => match *m {},
-            Inbound::System(ref m) => match *m {},
-            Inbound::Clipboard(ref m) => match *m {},
+            // Controller chuyển tin của feature cho `feature::host`, không qua đây.
+            Inbound::Feature(_) => (self, Vec::new()),
+        }
+    }
+
+    /// Feature xin đổi màn (`Ports::select`). Đang mở rộng thì chuyển ngay; chưa mở rộng thì
+    /// chỉ nhớ, lần mở sau vào thẳng màn đó (mở rộng vẫn chỉ bằng click/phím, quyết định 10c).
+    pub fn select(self, view: View) -> (Self, Vec<Outbound>) {
+        match self.mode {
+            Mode::Expanded(_) => self.with_mode(Mode::Expanded(view)),
+            _ => (
+                Self {
+                    last_view: view,
+                    ..self
+                },
+                Vec::new(),
+            ),
         }
     }
 

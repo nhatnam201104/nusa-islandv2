@@ -1,6 +1,194 @@
 //! Các feature của notch (nền chung). Mỗi feature một thư mục, chỉ người làm mốc của feature đó sửa
-//! (`tools/feature-scope.txt`). T1 của nền chung chỉ dựng phần giao thức; đăng ký feature ở T2.
+//! (`tools/feature-scope.txt`). File này và `host.rs` là lõi: hợp đồng chung giữa feature và phần
+//! còn lại, hướng dẫn ở Ghi chú T2 của `docs/foundation-plan.md`.
+//!
+//! Luật cho mọi feature: logic thuần trong `state.rs` (`apply(self, event) -> (Self, Vec<Effect>)`),
+//! không thread, không runtime async thứ hai (Q2), không timer khi không cần, không import feature khác.
 
 pub mod clipboard;
+pub mod host;
 pub mod media;
 pub mod system;
+
+use std::rc::Rc;
+
+use serde::Serialize;
+
+use self::{
+    clipboard::protocol::{ClipboardIn, ClipboardOut},
+    media::protocol::{MediaIn, MediaOut},
+    system::protocol::{SystemIn, SystemOut},
+};
+use crate::metrics::View;
+use crate::protocol::LogLevel;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum FeatureId {
+    Media,
+    System,
+    Clipboard,
+}
+
+impl FeatureId {
+    /// Tiền tố tên tin của feature, cũng là tên dùng trong log.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            FeatureId::Media => media::PREFIX,
+            FeatureId::System => system::PREFIX,
+            FeatureId::Clipboard => clipboard::PREFIX,
+        }
+    }
+}
+
+/// Tin từ extension cho một feature, đã parse (`<feature>.<tên>`). Host chỉ đưa cho feature có id trùng.
+#[derive(Debug, Clone, PartialEq)]
+pub enum FeatureIn {
+    Media(MediaIn),
+    System(SystemIn),
+    Clipboard(ClipboardIn),
+    /// Chỉ có trong test của khung, vì enum của các feature thật còn rỗng.
+    #[cfg(test)]
+    Test {
+        to: FeatureId,
+        n: u32,
+    },
+}
+
+impl FeatureIn {
+    pub fn id(&self) -> FeatureId {
+        match self {
+            FeatureIn::Media(_) => FeatureId::Media,
+            FeatureIn::System(_) => FeatureId::System,
+            FeatureIn::Clipboard(_) => FeatureId::Clipboard,
+            #[cfg(test)]
+            FeatureIn::Test { to, .. } => *to,
+        }
+    }
+}
+
+/// Tin của feature gửi ra extension. Mỗi kiểu `…Out` tự mang trường `t` (`media.state`…),
+/// nên ở đây ghi thẳng nội dung của nó (`untagged`).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(untagged)]
+pub enum FeatureOut {
+    Media(MediaOut),
+    System(SystemOut),
+    Clipboard(ClipboardOut),
+    #[cfg(test)]
+    Test {
+        from: FeatureId,
+        n: u32,
+    },
+}
+
+impl FeatureOut {
+    pub fn id(&self) -> FeatureId {
+        match self {
+            FeatureOut::Media(_) => FeatureId::Media,
+            FeatureOut::System(_) => FeatureId::System,
+            FeatureOut::Clipboard(_) => FeatureId::Clipboard,
+            #[cfg(test)]
+            FeatureOut::Test { from, .. } => *from,
+        }
+    }
+}
+
+#[cfg(test)]
+impl Serialize for FeatureId {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_str(self.as_str())
+    }
+}
+
+/// Activity cần hiện ở dạng thu gọn (quyết định 10e, nền chung Q3). Host gắn id của feature.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ActivityUpdate {
+    pub on: bool,
+    pub kind: ActivityKind,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ActivityKind {
+    /// Kéo dài tới khi feature gửi `on: false` (nhạc đang phát).
+    Long,
+    /// Tự hết sau `ms` (OSD).
+    Short { ms: u32 },
+}
+
+/// Năm ô của màn home (nền chung T7), chủ cố định theo vị trí trong video.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum HomeSlot {
+    Media,
+    Timer,
+    Mixer,
+    Meters,
+    Week,
+}
+
+/// Phần giao diện của feature vừa hiện hoặc ẩn (`Feature::set_active`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ViewTarget {
+    View(View),
+    HomeSlot(HomeSlot),
+    /// Vùng trái/phải của dạng thu gọn, khi feature đang giữ activity.
+    Collapsed,
+}
+
+/// Những gì feature cấp cho giao diện. Một màn hay một ô chỉ có một chủ.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Contributions {
+    /// Màn của feature. Tab của màn gốc sáng lên (nền chung Q4).
+    pub views: Vec<View>,
+    pub home_slots: Vec<HomeSlot>,
+    /// Feature có nội dung cho dạng thu gọn khi giữ activity.
+    pub collapsed: bool,
+}
+
+/// Đường duy nhất để feature nói chuyện với phần còn lại. Không giữ tham chiếu tới Controller.
+/// Host gắn sẵn id của feature: tin, log và activity đều được ghi là của feature đó.
+#[derive(Clone)]
+pub struct Ports {
+    /// Tin ra extension. Chỉ được gửi tin của chính mình; tin của feature khác bị bỏ và ghi log.
+    pub send: Rc<dyn Fn(FeatureOut)>,
+    /// Ghi log về journal của shell. Không ghi dữ liệu cá nhân (tên bài, nội dung clipboard) ở mức trên `debug`.
+    pub log: Rc<dyn Fn(LogLevel, String)>,
+    pub activity: Rc<dyn Fn(ActivityUpdate)>,
+    /// Xin đổi sang một màn (ví dụ bấm ảnh bìa ở ô Media → màn nhạc). Chỉ có tác dụng khi panel đang mở rộng.
+    pub select: Rc<dyn Fn(View)>,
+}
+
+/// Hợp đồng của một feature. Mọi hàm chạy trên main loop GLib và phải trả về nhanh; việc chậm
+/// thì đưa vào `gio` (bất đồng bộ) hoặc `gio::spawn_blocking`. Feature không được panic: host bắt
+/// panic, ghi log và tắt hẳn feature đó, nhưng panic trong callback gio của feature thì không ai bắt.
+pub trait Feature {
+    fn id(&self) -> FeatureId;
+
+    /// Gọi một lần sau khi bắt tay với extension (`hello`). Bắt đầu theo dõi nguồn dữ liệu.
+    fn start(&self, _ports: Ports) {}
+
+    /// Tin `<feature>.*` từ extension. Host chỉ gọi với tin có `id()` trùng feature này.
+    fn on_message(&self, _msg: &FeatureIn) {}
+
+    /// Layer bị ẩn (overview, fullscreen): dừng mọi animation và timer lấy mẫu. Hiện lại thì chạy tiếp.
+    fn set_visible(&self, _on: bool) {}
+
+    /// Một màn, ô home hoặc vùng thu gọn của feature vừa hiện/ẩn. Chỉ lấy mẫu định kỳ khi đang hiện.
+    fn set_active(&self, _target: ViewTarget, _on: bool) {}
+
+    /// Màn, ô home và vùng thu gọn mà feature cấp. Host gọi một lần khi dựng.
+    fn contributions(&self) -> Contributions {
+        Contributions::default()
+    }
+}
+
+/// Mọi feature của bản dựng, theo thứ tự quyết định 2. Thêm feature thì thêm một dòng ở đây.
+pub fn registry() -> Vec<Rc<dyn Feature>> {
+    vec![
+        Rc::new(media::Media),
+        Rc::new(system::System),
+        Rc::new(clipboard::Clipboard),
+    ]
+}
+
+#[cfg(test)]
+mod tests;

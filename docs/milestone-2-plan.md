@@ -30,7 +30,7 @@ Mọi ngưỡng ở `decisions.md` vẫn đạt, kể cả dòng "Đang phát nh
 | # | Điều kiện | Kiểm |
 |---|---|---|
 | B1 | Nền chung đóng: `foundation-plan.md` §8 đạt hết, đặc biệt `ActivityBoard` (T3), `notch/content.rs` + `collapsed.rs` (T5), thanh tab (T6), `home.rs` `set_slot` (T7), `tools/feature-scope.sh` (T10) | `make test` đạt trên `main`; `tools/feature-scope.sh media main` chạy được |
-| B2 | Hợp đồng `Ports` có đường **xin đổi màn** (ví dụ `select: Rc<dyn Fn(View)>`). Ghi chú T2 nền chung chỉ có `send` và `activity`, trong khi ô Media phải chuyển sang màn nhạc khi bấm ảnh bìa | Nếu nền chung chưa thêm: một nhánh lõi nhỏ, merge trước khi tạo `m2-media` (Ghi chú T10 nền chung) |
+| B2 ✅ | Hợp đồng `Ports` có đường **xin đổi màn**: `Ports::select(View)` → `Model::select` (nền chung T2, 2026-12-05). Đang mở rộng thì chuyển màn; chưa mở rộng thì chỉ nhớ màn cho lần mở sau | Đã có trong lõi, không cần nhánh lõi riêng |
 | B3 | Phạm vi `media` trong `tools/feature-scope.txt` mở từ `tests/headless/harness/mediaSteps.js` thành `tests/headless/harness/media*`, để chứa player MPRIS giả (T11) | Cùng nhánh lõi với B2 |
 | B4 ✅ | Các câu hỏi §5 đã chốt (2026-12-05) | Đánh ✅ trong bảng §5 |
 

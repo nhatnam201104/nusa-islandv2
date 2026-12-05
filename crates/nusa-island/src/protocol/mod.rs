@@ -15,11 +15,7 @@ use std::fmt;
 pub use self::core::{
     DockSize, GlassRect, LogLevel, Monitor, OpenReason, Outbound, RevealReason, encode_line,
 };
-use crate::feature::{
-    clipboard::{self, protocol::ClipboardIn},
-    media::{self, protocol::MediaIn},
-    system::{self, protocol::SystemIn},
-};
+use crate::feature::{FeatureIn, FeatureOut, clipboard, media, system};
 
 pub const PROTO_VERSION: u32 = 1;
 
@@ -52,12 +48,8 @@ pub enum Inbound {
         on: bool,
         reason: RevealReason,
     },
-    /// Tin `media.*` (Mốc 2).
-    Media(MediaIn),
-    /// Tin `system.*` (Mốc 3).
-    System(SystemIn),
-    /// Tin `clipboard.*` (Mốc 4).
-    Clipboard(ClipboardIn),
+    /// Tin `<feature>.*`. Controller chuyển cho `feature::host`, không tới `Model`.
+    Feature(FeatureIn),
 }
 
 /// Parse một dòng từ stdin. Bỏ qua khoảng trắng và `\r\n` ở hai đầu.
@@ -93,14 +85,22 @@ fn route(
             "malformed message type `{tag}`"
         )));
     }
-    match prefix {
-        media::PREFIX => media::protocol::parse(name, value).map(Inbound::Media),
-        system::PREFIX => system::protocol::parse(name, value).map(Inbound::System),
-        clipboard::PREFIX => clipboard::protocol::parse(name, value).map(Inbound::Clipboard),
+    let parsed = match prefix {
+        media::PREFIX => media::protocol::parse(name, value).map(FeatureIn::Media),
+        system::PREFIX => system::protocol::parse(name, value).map(FeatureIn::System),
+        clipboard::PREFIX => clipboard::protocol::parse(name, value).map(FeatureIn::Clipboard),
         _ => Err(ProtocolError::Invalid(format!(
             "unknown feature `{prefix}` in message type `{tag}`"
         ))),
-    }
+    };
+    parsed.map(Inbound::Feature)
+}
+
+/// Mã hoá tin của feature thành đúng một dòng, như [`encode_line`].
+pub fn encode_feature_line(msg: &FeatureOut) -> String {
+    let mut line = serde_json::to_string(msg).expect("FeatureOut is always serializable");
+    line.push('\n');
+    line
 }
 
 // ---------- Lỗi ----------

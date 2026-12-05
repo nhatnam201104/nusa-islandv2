@@ -286,3 +286,43 @@ fn hiding_the_layer_drops_to_hidden_even_when_expanded() {
     assert_eq!(m.mode(), Mode::Hidden);
     assert!(out.is_empty());
 }
+
+#[test]
+fn select_switches_view_while_expanded() {
+    let (m, _) = run(Model::new(), &[REVEAL, OPEN]);
+    let (m, out) = m.select(View::Music);
+    assert_eq!(m.mode(), Mode::Expanded(View::Music));
+    assert_eq!(
+        out,
+        [Outbound::State {
+            expanded: true,
+            view: "music".into()
+        }]
+    );
+    let (_, out) = m.select(View::Music);
+    assert!(out.is_empty(), "same view sends nothing");
+}
+
+#[test]
+fn select_while_not_expanded_only_remembers_the_view() {
+    for start in [Model::new(), run(Model::new(), &[REVEAL]).0] {
+        let mode = start.mode();
+        let (m, out) = start.select(View::Music);
+        assert_eq!(m.mode(), mode, "select never opens the panel");
+        assert!(out.is_empty());
+        let (m, _) = run(m, &[REVEAL, OPEN]);
+        assert_eq!(m.mode(), Mode::Expanded(View::Music));
+    }
+}
+
+#[test]
+fn feature_messages_do_not_touch_the_model() {
+    let before = run(Model::new(), &[REVEAL]).0;
+    let msg = Inbound::Feature(crate::feature::FeatureIn::Test {
+        to: crate::feature::FeatureId::Media,
+        n: 1,
+    });
+    let (after, out) = before.handle(&msg);
+    assert_eq!(after, before);
+    assert!(out.is_empty());
+}

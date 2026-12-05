@@ -81,7 +81,7 @@ Mỗi việc xong khi **lệnh kiểm** ở cột cuối chạy đạt. Mỗi vi
 |---|---|---|
 | T0 | **Khám phá dự án** (người mới, xem §7 Ghi chú T0): cài công cụ, đọc tài liệu theo thứ tự, chạy mọi bộ test, chạy notch trên Broadway và headless, trả lời 10 câu hỏi tự kiểm | `make test` đạt trên máy mình. `tools/snapshot-broadway.sh` ra ảnh. Trả lời đúng 10 câu, chủ dự án duyệt |
 | T1 ✅ | Tách giao thức: `protocol.rs` → `protocol/{mod.rs,core.rs}`. `parse_line` đọc `t` trước, có dấu chấm thì chuyển cho parser của feature, không có thì cho `core`. `Inbound` có sẵn variant `Media`, `System`, `Clipboard` bọc enum **rỗng** của từng feature (chưa có tin nào). Chuyển §4 của `milestone-1-plan.md` sang `docs/protocol.md`, mỗi feature một mục trống sẵn, §4 cũ chỉ còn một dòng trỏ sang. Test trước: mọi test protocol Mốc 1 chạy **không sửa**; `media.x` → lỗi có nhắc feature `media`; `abc.x` (tiền tố lạ) → lỗi; `t` rỗng, `t` chỉ có dấu chấm → lỗi | `cargo test -p nusa-island protocol`, coverage `protocol/` ≥ 90% (`tools/coverage.sh`) |
-| T2 | Khung feature Rust: `feature/mod.rs` (`FeatureId`, trait `Feature`, `registry()` trả đủ Media/System/Clipboard), `feature/host.rs` (nhận `Inbound` của feature → gọi đúng feature; gom tin ra; báo activity; gọi `set_visible` khi layer ẩn/hiện), 3 module dành sẵn là stub không làm gì. Hợp đồng ở §7 Ghi chú T2. `Controller` (`app.rs`) gọi host, không gọi thẳng feature nào | `cargo test`: test host với một feature giả trong test (nhận tin đúng feature, `set_visible(false)` tới mọi feature, feature lỗi không làm hỏng feature khác). `cargo clippy -- -D warnings` |
+| T2 ✅ | Khung feature Rust: `feature/mod.rs` (`FeatureId`, trait `Feature`, `registry()` trả đủ Media/System/Clipboard), `feature/host.rs` (nhận `Inbound` của feature → gọi đúng feature; gom tin ra; báo activity; gọi `set_visible` khi layer ẩn/hiện), 3 module dành sẵn là stub không làm gì. Hợp đồng ở §7 Ghi chú T2. `Controller` (`app.rs`) gọi host, không gọi thẳng feature nào | `cargo test`: test host với một feature giả trong test (nhận tin đúng feature, `set_visible(false)` tới mọi feature, feature lỗi không làm hỏng feature khác). `cargo clippy -- -D warnings` |
 | T3 | `activity.rs`: `ActivityBoard` thuần theo luật Q3. Nhận `now_ms` từ ngoài, không tự đọc đồng hồ. Trả `(board mới, thay đổi)`: có/không activity, ai đang giữ dạng thu gọn, hạn gần nhất cần hẹn giờ. `Model` chỉ gửi `Outbound::Activity` **khi đổi**. `Controller` hẹn **một** `timeout_add_local_once` tới hạn gần nhất, không có loại ngắn thì không có timer nào | `cargo test activity`, coverage ≥ 95%. Có test: ngắn đè dài rồi trả lại; dài mới đè ngắn đang còn hạn, tắt dài mới thì ngắn còn hạn hiện lại; hai loại dài, mới hơn thắng, tắt thì trả cái cũ; gửi lại `on` khi đang bật không đổi thứ tự; activity giữa ngăn xếp tắt thì người giữ không đổi; gỡ khi không có; hết hạn đúng ms; không gửi `activity` lặp |
 | T4 | Activity phía extension: `revealPolicy.js` thêm sự kiện `activity` và lý do `activity` (thêm `Activity` vào `RevealReason` bên Rust). Luật ở §7 Ghi chú T4. `session.js` chuyển tin `activity` vào `RevealController` (hiện đang bỏ qua ở nhánh `case 'activity'`) | `node --test tests/unit`: ≥ 8 test mới theo đúng các dòng luật ở Ghi chú T4, 13 test cũ không sửa |
 | T5 | Nội dung trong panel: `Stage` chứa widget con. `notch/content.rs`: mỗi màn một `gtk::Fixed` đúng kích thước `View::size()`, dựng lười ở lần mở đầu, toạ độ tính từ mép trái thân panel (như spike). Chuyển màn: màn cũ mờ đi `CONTENT_FADE_OUT_S`, màn mới mờ vào `CONTENT_FADE_IN_S`, bắt đầu khi màn cũ đi được nửa đường (`metrics.rs`). Nội dung bị cắt theo hình notch đang co giãn, không lòi ra ngoài. `notch/collapsed.rs`: hai vùng trái/phải cho feature giữ activity, đổi chủ thì cross-fade. Màn không hiện thì không có widget trong cây vẽ và feature nhận `set_active(false)` | `tools/snapshot-broadway.sh` với kịch bản demo: ảnh dừng ở từng màn đúng vị trí, ảnh giữa chuyển động không có nội dung ngoài viền. Đứng yên 8 s: 0 khung (đếm như Ghi chú T6 Mốc 1) |
@@ -151,31 +151,40 @@ Kết quả 2026-12-05: 90 test đạt (81 cũ + 9 mới ở `protocol/routing_t
 
 ### Ghi chú T2: hợp đồng feature phía Rust
 
-Hình dạng đề xuất. Người làm T2 chốt chữ ký trong code (có doc comment); lệch so với đây thì sửa lại mục này cho khớp.
+Chốt trong code (2026-12-05): `crates/nusa-island/src/feature/mod.rs` (hợp đồng, có doc comment) và `feature/host.rs`. Tóm tắt:
 
 ```rust
-pub enum FeatureId { Media, System, Clipboard }      // Demo chỉ có trong debug build
+pub enum FeatureId { Media, System, Clipboard }       // as_str() = tiền tố tin. Demo thêm ở T9
 
-pub trait Feature {
+pub enum FeatureIn  { Media(MediaIn),  System(SystemIn),  Clipboard(ClipboardIn) }   // id()
+pub enum FeatureOut { Media(MediaOut), System(SystemOut), Clipboard(ClipboardOut) }  // untagged, mỗi …Out tự mang `t`
+
+pub trait Feature {                                    // mọi hàm trừ id() có mặc định rỗng
     fn id(&self) -> FeatureId;
-    /// Gọi một lần sau `ready`. Bắt đầu theo dõi nguồn dữ liệu (D-Bus, file...) trên main loop.
-    fn start(&self, ports: Ports);
-    /// Tin `<feature>.*` từ extension, đã parse thành enum của feature.
-    fn on_message(&self, msg: &Self::In);            // kiểu In do từng feature định nghĩa
-    /// Layer bị ẩn (overview/fullscreen): dừng mọi animation, timer lấy mẫu. Hiện lại thì chạy tiếp.
-    fn set_visible(&self, on: bool);
-    /// Màn hoặc ô home của feature vừa hiện/ẩn. Chỉ lấy mẫu định kỳ (CPU/RAM...) khi đang hiện.
-    fn set_active(&self, target: ViewTarget, on: bool);
-    /// Tab, màn và ô home mà feature cấp. Gọi một lần khi dựng.
-    fn contributions(&self) -> Contributions;
+    fn start(&self, ports: Ports);                     // một lần, sau `hello` (sau khi đã gửi `ready`)
+    fn on_message(&self, msg: &FeatureIn);             // host chỉ đưa tin có id trùng
+    fn set_visible(&self, on: bool);                   // layer ẩn/hiện: dừng/chạy lại animation, timer
+    fn set_active(&self, target: ViewTarget, on: bool);// ViewTarget::{View(View), HomeSlot(HomeSlot), Collapsed}
+    fn contributions(&self) -> Contributions;          // { views, home_slots, collapsed }, đọc một lần khi dựng
 }
 
-/// Feature chỉ nói chuyện với phần còn lại qua đây, không giữ tham chiếu tới Controller.
-pub struct Ports {
-    pub send: Rc<dyn Fn(Outbound)>,                  // tin ra extension
-    pub activity: Rc<dyn Fn(ActivityUpdate)>,        // vào ActivityBoard (T3)
+#[derive(Clone)]
+pub struct Ports {                                     // host gắn sẵn id của feature vào mọi cổng
+    pub send: Rc<dyn Fn(FeatureOut)>,                  // tin của feature khác bị bỏ, ghi log lỗi
+    pub log: Rc<dyn Fn(LogLevel, String)>,             // ra journal, có tiền tố "<feature>: "
+    pub activity: Rc<dyn Fn(ActivityUpdate)>,          // { on, kind: Long | Short { ms } } → T3
+    pub select: Rc<dyn Fn(View)>,                      // xin đổi màn (B2 của Mốc 2) → Model::select
 }
 ```
+
+Khác so với bản đề xuất và lý do:
+- **`on_message(&FeatureIn)` thay cho `&Self::In`.** Trait có kiểu liên kết thì không đặt chung vào `Vec<Rc<dyn Feature>>` được. Feature tự lấy variant của mình: `let FeatureIn::Media(m) = msg else { return };`. `Inbound` chỉ còn một variant `Feature(FeatureIn)` thay cho ba variant ở T1.
+- **Thêm `log` và `select` vào `Ports`.** `select` là port đổi màn mà Mốc 2 cần (bấm ảnh bìa ở ô Media → màn nhạc). `Model::select`: đang mở rộng thì chuyển màn và gửi `state`; chưa mở rộng thì chỉ nhớ, lần mở sau vào thẳng màn đó (không tự mở, quyết định 10c).
+- **`set_active` của host nhận chủ (`owner`) từ bên gọi.** Host giữ bảng `owner_of_view` / `owner_of_slot` từ `contributions`; chủ của vùng thu gọn là feature đang giữ activity, do T3/T5 biết.
+
+Host: tin feature tới thẳng host, không qua `Model` (`Model::handle` bỏ qua `Inbound::Feature`). `hello` → `Model` trả `ready` → `host.start()` (chỉ lần đầu). `visible` → `Model` rồi `host.set_visible`. Feature **panic** thì host bắt (`catch_unwind`), ghi log lỗi, tắt hẳn feature đó (không gọi nữa, cổng của nó im). Hai feature trùng id hoặc cùng nhận một màn/ô: giữ cái đầu, ghi log lỗi. Cổng `activity` hiện chỉ ghi log `debug`, T3 nối vào `ActivityBoard`.
+
+Kết quả 2026-12-05: 113 test đạt (14 test host với feature giả, 7 test `feature`, 3 test `Model::select`/tin feature). Coverage `feature/host.rs` 98,8% dòng; `feature/mod.rs` 83%, phần thiếu là 6 nhánh `id()` của enum còn rỗng, chạy được khi Mốc 2–4 thêm tin. Clippy `-D warnings` sạch, build release sạch. Headless 38/38, 0 CRITICAL / JS ERROR / JS WARNING.
 
 Luật bắt buộc cho mọi feature:
 - **Thuần trước, GTK sau.** Logic nằm trong `state.rs` dạng `fn apply(self, event) -> (Self, Vec<Effect>)`, có test, coverage ≥ 80%. `service.rs` và `view.rs` chỉ nối dây. Đây là cách `model.rs` Mốc 1 đã làm.

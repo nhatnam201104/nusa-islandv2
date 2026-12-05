@@ -11,9 +11,11 @@ use std::time::Duration;
 use gtk::prelude::*;
 use gtk::{gio, glib, graphene, gsk};
 
+use crate::feature::host::{Host, HostPorts};
+use crate::feature::{ActivityUpdate, FeatureId, registry};
 use crate::model::{Mode, Model};
 use crate::notch::{NotchWindow, PointerHooks, StageHooks};
-use crate::protocol::{self, Outbound};
+use crate::protocol::{self, Inbound, LogLevel, Outbound};
 
 const APP_ID: &str = "io.github.nhatnam201104.NusaIsland";
 /// Chuột rời panel mở rộng bao lâu thì thu gọn (spike, khớp video).
@@ -36,6 +38,7 @@ struct Controller {
     app: gtk::Application,
     model: Cell<Model>,
     window: OnceCell<NotchWindow>,
+    host: OnceCell<Host>,
     leave_timer: RefCell<Option<glib::SourceId>>,
     snapshots: Option<Snapshots>,
 }
@@ -54,6 +57,7 @@ fn activate(app: &gtk::Application) {
         app: app.clone(),
         model: Cell::new(Model::new()),
         window: OnceCell::new(),
+        host: OnceCell::new(),
         leave_timer: RefCell::new(None),
         snapshots,
     });
@@ -61,6 +65,13 @@ fn activate(app: &gtk::Application) {
     window.present();
     if ctl.window.set(window).is_err() {
         unreachable!("window is set once in activate");
+    }
+    if ctl
+        .host
+        .set(Host::new(registry(), host_ports(&ctl)))
+        .is_err()
+    {
+        unreachable!("host is set once in activate");
     }
     // Tác vụ đọc stdin giữ Controller sống tới khi stdin đóng. Hook của cửa sổ chỉ giữ Weak
     // để không tạo vòng tham chiếu window → hook → controller → window.
@@ -94,6 +105,26 @@ fn pointer_hooks(ctl: &Rc<Controller>) -> PointerHooks {
     }
 }
 
+/// Cổng của feature, qua host. Chỉ giữ Weak, như hook của cửa sổ.
+fn host_ports(ctl: &Rc<Controller>) -> HostPorts {
+    let (send, log, activity, select) = (
+        Rc::downgrade(ctl),
+        Rc::downgrade(ctl),
+        Rc::downgrade(ctl),
+        Rc::downgrade(ctl),
+    );
+    HostPorts {
+        send: Rc::new(move |msg| {
+            with(&send, |c| {
+                c.write_line(&protocol::encode_feature_line(&msg))
+            })
+        }),
+        log: Rc::new(move |level, msg| with(&log, |c| c.send(&Outbound::Log { level, msg }))),
+        activity: Rc::new(move |id, update| with(&activity, |c| c.on_activity(id, update))),
+        select: Rc::new(move |view| with(&select, |c| c.dispatch(|m| m.select(view)))),
+    }
+}
+
 fn with(ctl: &Weak<Controller>, f: impl FnOnce(&Rc<Controller>)) {
     if let Some(ctl) = ctl.upgrade() {
         f(&ctl);
@@ -116,9 +147,19 @@ impl Controller {
         }
     }
 
+    fn with_host(&self, f: impl FnOnce(&Host)) {
+        if let Some(host) = self.host.get() {
+            f(host);
+        }
+    }
+
     fn send(&self, msg: &Outbound) {
+        self.write_line(&protocol::encode_line(msg));
+    }
+
+    fn write_line(&self, line: &str) {
         let mut stdout = std::io::stdout().lock();
-        let written = stdout.write_all(protocol::encode_line(msg).as_bytes());
+        let written = stdout.write_all(line.as_bytes());
         if let Err(e) = written.and_then(|()| stdout.flush()) {
             eprintln!("nusa-island: stdout closed ({e}), quitting");
             self.app.quit();
@@ -147,10 +188,38 @@ impl Controller {
     }
 
     fn handle_line(&self, line: &str) {
-        match protocol::parse_line(line) {
-            Ok(msg) => self.dispatch(|m| m.handle(&msg)),
-            Err(e) => eprintln!("nusa-island: ignoring line: {e}"),
+        let msg = match protocol::parse_line(line) {
+            Ok(msg) => msg,
+            Err(e) => {
+                eprintln!("nusa-island: ignoring line: {e}");
+                return;
+            }
+        };
+        match msg {
+            Inbound::Feature(ref feature_msg) => self.with_host(|h| h.dispatch(feature_msg)),
+            // `ready` đi trước, rồi feature mới bắt đầu (và có thể gửi tin ngay).
+            Inbound::Hello { .. } => {
+                self.dispatch(|m| m.handle(&msg));
+                self.with_host(Host::start);
+            }
+            Inbound::Visible { on } => {
+                self.dispatch(|m| m.handle(&msg));
+                self.with_host(|h| h.set_visible(on));
+            }
+            _ => self.dispatch(|m| m.handle(&msg)),
         }
+    }
+
+    /// Bảng activity (mới nhất thắng, nền chung Q3) là việc T3. Tới lúc đó chỉ ghi log để thấy
+    /// feature nào báo gì; các feature hiện có chưa báo activity.
+    fn on_activity(&self, id: FeatureId, update: ActivityUpdate) {
+        self.send(&Outbound::Log {
+            level: LogLevel::Debug,
+            msg: format!(
+                "{}: activity {update:?} (not shown before foundation T3)",
+                id.as_str()
+            ),
+        });
     }
 
     /// Chụp ở lượt idle sau, khi khung cuối đã được vẽ.
