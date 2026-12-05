@@ -17,8 +17,8 @@ Media, OSD, clipboard, lock screen (Mốc 2–5). Nội dung các màn trong vid
 |---|---|---|---|
 | P1 | Kênh extension ↔ tiến trình Rust | ✅ Đã chốt (quyết định 11). **Giữ pipe stdin/stdout, đổi sang JSON từng dòng.** D-Bus chỉ dùng cho điều khiển từ ngoài (CLI debug), thêm sau nếu cần | Tiến trình **bắt buộc** do extension spawn (S10: chỉ `Meta.WaylandClient` mới nhận diện được cửa sổ), nên pipe luôn có sẵn, riêng tư (tiến trình khác không ghi vào được), sống chết theo tiến trình, không cần tên bus, không lo giả mạo. D-Bus session thì mọi tiến trình của user đều gọi được, phải kiểm PID chủ tên |
 | P2 | systemd `--user` (tài liệu 02 §6.3) | ✅ Đã chốt (quyết định 12). **Bỏ.** Extension spawn và respawn (đã có trong spike, giới hạn số lần) | Cửa sổ do systemd chạy thì extension không nhận diện được. Ghi đè §6.3 của tài liệu 02 |
-| P3 | Nơi đặt binary | `~/.local/libexec/nusa-island/nusa-island`; extension đọc đường dẫn từ khoá GSettings `client-path` (mặc định đường dẫn trên) | Tránh nhầm với lệnh người dùng trong `~/.local/bin`; đổi được khi phát triển (`cargo run`) |
-| P4 | UUID extension sản phẩm | `nusa-island@nhatnam201104.github.io` | Khác UUID spike để chạy song song khi so sánh. Lưu ý: trên máy còn thư mục `nasu-island@…` (dự án cũ, chưa bật), không đụng |
+| P3 | Nơi đặt binary | ✅ Đã chốt (2026-12-05). `~/.local/libexec/nusa-island/nusa-island`; extension đọc đường dẫn từ khoá GSettings `client-path` (mặc định đường dẫn trên) | Tránh nhầm với lệnh người dùng trong `~/.local/bin`; đổi được khi phát triển (`cargo run`) |
+| P4 | UUID extension sản phẩm | ✅ Đã chốt (2026-12-05). `nusa-island@nhatnam201104.github.io` | Khác UUID spike để chạy song song khi so sánh. Lưu ý: trên máy còn thư mục `nasu-island@…` (dự án cũ, chưa bật), không đụng |
 
 ## 4. Giao thức (P1, quyết định 11)
 
