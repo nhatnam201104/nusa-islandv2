@@ -240,3 +240,49 @@ fn collapsed_at_rest_reports_no_glass() {
     let (_, msg) = r.update(false, &Outline::collapsed());
     assert_eq!(msg, None);
 }
+
+#[test]
+fn hover_reports_only_changes() {
+    let m = Model::new();
+    let (m, out) = m.pointer(true);
+    assert_eq!(out, vec![Outbound::Hover { on: true }]);
+    let (m, out) = m.pointer(true);
+    assert!(out.is_empty(), "duplicate enter must not be resent");
+    let (m, out) = m.pointer(false);
+    assert_eq!(out, vec![Outbound::Hover { on: false }]);
+    assert!(!m.is_hovered());
+}
+
+#[test]
+fn hiding_clears_hover() {
+    // Ẩn thì vùng nhận click biến mất, GTK có thể không báo leave: tự coi như con trỏ đã rời.
+    let reveal = |on| Inbound::Reveal {
+        on,
+        reason: RevealReason::Edge,
+    };
+    let (m, _) = run(Model::new(), &[reveal(true)]);
+    let (m, _) = m.pointer(true);
+    let (m, out) = m.handle(&reveal(false));
+    assert!(!m.is_hovered());
+    assert!(out.contains(&Outbound::Hover { on: false }));
+    let (m, out) = m.pointer(false);
+    assert!(out.is_empty());
+    assert!(!m.is_hovered());
+}
+
+#[test]
+fn hiding_the_layer_drops_to_hidden_even_when_expanded() {
+    // Quyết định 7: overview/fullscreen ẩn notch. Khi layer hiện lại, notch không bật ra ở dạng mở rộng.
+    let (m, _) = run(Model::new(), &[REVEAL, OPEN]);
+    let (m, _) = m.pointer(true);
+    let (m, out) = m.handle(&Inbound::Visible { on: false });
+    assert_eq!(m.mode(), Mode::Hidden);
+    assert!(!m.is_visible());
+    assert_eq!(
+        out,
+        vec![state(false, "hidden"), Outbound::Hover { on: false }]
+    );
+    let (m, out) = m.handle(&Inbound::Visible { on: true });
+    assert_eq!(m.mode(), Mode::Hidden);
+    assert!(out.is_empty());
+}

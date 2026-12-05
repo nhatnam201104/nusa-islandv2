@@ -247,6 +247,8 @@ fn encodes_state_and_activity() {
     );
     let v = decode(&encode_line(&Outbound::Activity { on: false }));
     assert_eq!(v, serde_json::json!({"t":"activity","on":false}));
+    let v = decode(&encode_line(&Outbound::Hover { on: true }));
+    assert_eq!(v, serde_json::json!({"t":"hover","on":true}));
 }
 
 #[test]

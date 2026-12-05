@@ -38,6 +38,7 @@ pub struct Model {
     mode: Mode,
     dock: Option<DockSize>,
     is_visible: bool,
+    is_hovered: bool,
     last_view: View,
 }
 
@@ -53,6 +54,7 @@ impl Model {
             mode: Mode::Hidden,
             dock: None,
             is_visible: true,
+            is_hovered: false,
             last_view: View::Home,
         }
     }
@@ -66,6 +68,25 @@ impl Model {
         self.is_visible
     }
 
+    /// Con trỏ đang ở trong vùng nhận click.
+    pub fn is_hovered(&self) -> bool {
+        self.is_hovered
+    }
+
+    /// Con trỏ vào (`true`) hoặc rời vùng nhận click. Chỉ báo extension khi đổi.
+    pub fn pointer(self, inside: bool) -> (Self, Vec<Outbound>) {
+        if inside == self.is_hovered {
+            return (self, Vec::new());
+        }
+        (
+            Self {
+                is_hovered: inside,
+                ..self
+            },
+            vec![Outbound::Hover { on: inside }],
+        )
+    }
+
     pub fn handle(self, msg: &Inbound) -> (Self, Vec<Outbound>) {
         match *msg {
             Inbound::Hello { proto, .. } => (self, vec![hello_reply(proto)]),
@@ -76,13 +97,19 @@ impl Model {
                 _ => self.with_mode(Mode::Expanded(self.last_view)),
             },
             Inbound::Dock(dock) => (Self { dock, ..self }, Vec::new()),
-            Inbound::Visible { on } => (
+            Inbound::Visible { on: true } => (
                 Self {
-                    is_visible: on,
+                    is_visible: true,
                     ..self
                 },
                 Vec::new(),
             ),
+            // Quyết định 7: overview/fullscreen ẩn hẳn notch, kể cả đang mở rộng.
+            Inbound::Visible { on: false } => Self {
+                is_visible: false,
+                ..self
+            }
+            .with_mode(Mode::Hidden),
             Inbound::Reveal { on: true, .. } if self.mode == Mode::Hidden => {
                 self.with_mode(Mode::Collapsed)
             }
@@ -122,14 +149,18 @@ impl Model {
             Mode::Expanded(v) => v,
             _ => self.last_view,
         };
-        (
-            Self {
-                mode,
-                last_view,
-                ..self
-            },
-            vec![mode.state_message()],
-        )
+        let next = Self {
+            mode,
+            last_view,
+            ..self
+        };
+        // Ẩn thì không còn vùng nhận click, GTK có thể không báo leave: tự coi như đã rời.
+        let (next, left) = if mode == Mode::Hidden {
+            next.pointer(false)
+        } else {
+            (next, Vec::new())
+        };
+        (next, [vec![mode.state_message()], left].concat())
     }
 
     pub fn target_outline(&self) -> Outline {

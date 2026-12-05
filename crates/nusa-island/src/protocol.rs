@@ -213,6 +213,10 @@ pub enum Outbound {
     Activity {
         on: bool,
     },
+    /// Con trỏ vào/rời vùng nhận click của notch. Extension dùng để đếm giờ ẩn (quyết định 10d).
+    Hover {
+        on: bool,
+    },
     /// Chỉ gửi khi panel đã đứng yên (ràng buộc S12). `None` ghi ra `null`.
     Glass {
         rect: Option<GlassRect>,

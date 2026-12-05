@@ -79,8 +79,18 @@ fn pointer_hooks(ctl: &Rc<Controller>) -> PointerHooks {
     let (click, enter, leave) = (Rc::downgrade(ctl), Rc::downgrade(ctl), Rc::downgrade(ctl));
     PointerHooks {
         on_click: Box::new(move || with(&click, |c| c.dispatch(Model::click))),
-        on_enter: Box::new(move || with(&enter, |c| c.cancel_leave_timer())),
-        on_leave: Box::new(move || with(&leave, |c| c.start_leave_timer(Rc::downgrade(c)))),
+        on_enter: Box::new(move || {
+            with(&enter, |c| {
+                c.cancel_leave_timer();
+                c.dispatch(|m| m.pointer(true));
+            })
+        }),
+        on_leave: Box::new(move || {
+            with(&leave, |c| {
+                c.dispatch(|m| m.pointer(false));
+                c.start_leave_timer(Rc::downgrade(c));
+            })
+        }),
     }
 }
 
