@@ -12,12 +12,13 @@ Môi trường đích: Ubuntu 26.04, GNOME Shell 50.1 (Mutter 18, Wayland). Lapt
 | 4 | Ngôn ngữ | Rust cho cả giao diện (gtk4-rs, libadwaita) lẫn dịch vụ nền |
 | 5 | Phân phối | Chỉ cài cục bộ, không phát hành lên extensions.gnome.org. Phải cài lại được trên máy khác: `make install` / `make uninstall` / `make backup` / `make restore` |
 | 6 | Cấu trúc tiến trình | Giao diện + dịch vụ nền **gộp chung một tiến trình Rust**. Extension spawn tiến trình này bằng `Meta.WaylandClient.new_subprocess` (kết quả S10) và khởi động lại khi crash |
+| 7 | Overview | Notch **ẩn** khi overview mở |
 
 ## Lộ trình
 
 | Mốc | Nội dung |
 |---|---|
-| 1 | Khung vỏ: ghim cửa sổ, dời đồng hồ, mở/đóng, ẩn khi fullscreen/khoá máy, bộ đo ngân sách hiệu năng |
+| 1 | Khung vỏ: ghim cửa sổ, dời đồng hồ, mở/đóng, ẩn khi overview/fullscreen/khoá máy, bộ đo ngân sách hiệu năng. Cơ chế ghim theo [`spikes/notch-window`](../spikes/notch-window/README.md), kể cả các bẫy đã gặp |
 | 2 | Media (MPRIS, ảnh bìa, điều khiển, cuộn đổi bài) |
 | 3 | Hệ thống & OSD (volume/brightness, pin, Bluetooth, mixer từng app) |
 | 4 | Clipboard (watcher trong extension, lưu SQLite trong tiến trình Rust) |
@@ -39,6 +40,6 @@ Môi trường đích: Ubuntu 26.04, GNOME Shell 50.1 (Mutter 18, Wayland). Lapt
 
 | ID | Câu hỏi | Trạng thái |
 |---|---|---|
-| S10 | Ghim cửa sổ client lên trên top bar, ẩn khỏi overview/Alt-Tab, giữ vị trí khi restack | ✅ Headless đạt. Còn chờ chạy trên phiên thật, xem [`spikes/s10-placement`](../spikes/s10-placement/README.md) |
-| S11 | Click xuyên vùng trong suốt bằng input region của GTK4 | Chưa làm |
+| S10 | Ghim cửa sổ client lên trên top bar, ẩn khỏi overview/Alt-Tab, giữ vị trí khi restack | ✅ Headless đạt (layer riêng trên `panelBox`). Chờ checklist phiên thật, xem [`spikes/notch-window`](../spikes/notch-window/README.md) |
+| S11 | Click xuyên vùng trong suốt bằng input region của GTK4 | ✅ Headless đạt: đổi input region trong 1 khung. Chờ phiên thật |
 | S12 | Chi phí GPU và xung đột với `liquid-glass` / `blur-my-shell` | Chưa làm |

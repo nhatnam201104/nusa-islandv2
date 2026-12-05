@@ -1,0 +1,8 @@
+{
+  "uuid": "nusa-island-spike@nhatnam201104.github.io",
+  "name": "Nusa Island – notch window spike",
+  "description": "Throwaway spike (S10, S11): pin a GTK4 client window above the top bar, hide it on overview/fullscreen/lock, and test click-through via the client's input region.",
+  "shell-version": ["50"],
+  "session-modes": ["user", "unlock-dialog"],
+  "url": "https://github.com/nhatnam201104/nusa-islandv2"
+}

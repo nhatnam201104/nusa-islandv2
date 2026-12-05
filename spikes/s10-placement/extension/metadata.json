@@ -1,8 +1,0 @@
-{
-  "uuid": "nusa-island-s10@nhatnam201104.github.io",
-  "name": "Nusa Island – S10 placement spike",
-  "description": "Throwaway spike: pin a GTK4 client window above the top bar and probe stacking, overview, Alt-Tab, workspace and fullscreen behaviour.",
-  "shell-version": ["50"],
-  "session-modes": ["user"],
-  "url": "https://github.com/nhatnam201104/nusa-islandv2"
-}
