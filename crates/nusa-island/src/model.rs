@@ -118,6 +118,11 @@ impl Model {
                 self.with_mode(Mode::Hidden)
             }
             Inbound::Reveal { .. } => (self, Vec::new()),
+            // Tin của feature không tới đây (nền chung T2 chuyển chúng cho host). Hiện các enum
+            // còn rỗng nên các nhánh này không bao giờ chạy.
+            Inbound::Media(ref m) => match *m {},
+            Inbound::System(ref m) => match *m {},
+            Inbound::Clipboard(ref m) => match *m {},
         }
     }
 

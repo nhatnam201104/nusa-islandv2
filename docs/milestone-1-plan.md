@@ -24,28 +24,7 @@ Media, OSD, clipboard, lock screen (Mốc 2–5). Nội dung các màn trong vid
 
 ## 4. Giao thức (P1, quyết định 11)
 
-Mỗi dòng một object JSON, có trường `"t"` (type). Bên nhận bỏ qua và ghi log dòng không hợp lệ, không crash.
-
-**Extension → Rust (stdin)**
-
-| `t` | Trường | Ý nghĩa |
-|---|---|---|
-| `hello` | `proto: 1`, `monitor: {w,h,scale}` (không có tần số quét: Mutter 18 không cho JS đọc; Rust lấy từ `gdk::Monitor` nếu cần) | Gửi ngay sau spawn. Rust trả `ready` |
-| `open` / `close` / `toggle` | `reason: "hover"\|"click"\|"key"` | Lệnh mở/đóng |
-| `dock` | `w`, `h` hoặc `null` | Ghép vào thanh (viên nang) hoặc về dạng dính mép |
-| `visible` | `on: bool` | Layer bị ẩn (overview/fullscreen): Rust về `hidden` ngay, **dừng mọi animation/timer**. Hiện lại thì vẫn ẩn, chờ `reveal` |
-| `reveal` | `on: bool`, `reason: "edge"\|"panel"\|"key"` | Extension quyết định hiện/ẩn dạng thu gọn theo quyết định 10 (rào áp lực, chuột rời 1 s). Rust chỉ vẽ, không tự đoán hover |
-
-**Rust → extension (stdout)**
-
-| `t` | Trường | Ý nghĩa |
-|---|---|---|
-| `ready` | `proto: 1`, `version` | Bắt tay xong |
-| `state` | `expanded: bool`, `view` | Đổi trạng thái (cho log và phép đo) |
-| `activity` | `on: bool` | Có/không có nhạc hoặc sự kiện cần hiện dạng thu gọn (từ Mốc 2) |
-| `hover` | `on: bool` | Con trỏ vào/rời vùng nhận click của notch. Chỉ gửi khi đổi; về `hidden` thì tự gửi `false`. Extension dùng để đếm giờ ẩn (quyết định 10d) |
-| `glass` | `rect: [x,y,w,h,r]` hoặc `null` | Chỉ gửi khi panel **đã đứng yên** (S12) |
-| `log` | `level`, `msg` | Log về journal của shell (stderr vẫn có) |
+Đã chuyển sang [`protocol.md`](protocol.md) (nền chung T1), mục "core".
 
 ## 5. Cấu trúc repo đích
 

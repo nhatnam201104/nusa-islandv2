@@ -1,17 +1,9 @@
-//! Giao thức pipe giữa extension và tiến trình Rust (quyết định 11).
-//!
-//! Mỗi dòng một object JSON có trường `"t"` (type). Extension ghi vào stdin,
-//! tiến trình Rust ghi ra stdout. Xem `docs/milestone-1-plan.md` §4.
-//! Dòng không hợp lệ trả về [`ProtocolError`] để bên gọi ghi log và bỏ qua, không crash.
-
-use std::fmt;
+//! Tin của core: các tin Mốc 1, tên không có tiền tố (`hello`, `open`, `state`…).
+//! Chuyển nguyên từ `protocol.rs` của Mốc 1 (nền chung T1). Bảng tin: `docs/protocol.md` mục "core".
 
 use serde::{Deserialize, Serialize};
 
-pub const PROTO_VERSION: u32 = 1;
-
-/// Giới hạn một dòng nhận vào. Tin hợp lệ chỉ vài trăm byte; dòng dài hơn là lỗi phía gửi.
-pub const MAX_LINE_BYTES: usize = 64 * 1024;
+use super::{Inbound, ProtocolError, semantic};
 
 // ---------- Extension → Rust ----------
 
@@ -43,34 +35,6 @@ pub enum RevealReason {
     Edge,
     Panel,
     Key,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub enum Inbound {
-    Hello {
-        proto: u32,
-        monitor: Monitor,
-    },
-    Open {
-        reason: OpenReason,
-    },
-    Close {
-        reason: OpenReason,
-    },
-    Toggle {
-        reason: OpenReason,
-    },
-    /// `None`: về dạng dính mép trên.
-    Dock(Option<DockSize>),
-    /// Layer bị ẩn (overview/fullscreen/khoá máy): dừng mọi animation/timer.
-    Visible {
-        on: bool,
-    },
-    /// Hiện/ẩn dạng thu gọn theo quyết định 10. Extension quyết định, Rust chỉ vẽ.
-    Reveal {
-        on: bool,
-        reason: RevealReason,
-    },
 }
 
 /// Hình dạng trên dây. Tách khỏi [`Inbound`] để kiểm ngữ nghĩa sau khi parse.
@@ -150,17 +114,10 @@ fn validate_dock(w: Option<u32>, h: Option<u32>) -> Result<Option<DockSize>, Pro
     }
 }
 
-/// Parse một dòng từ stdin. Bỏ qua khoảng trắng và `\r\n` ở hai đầu.
-pub fn parse_line(line: &str) -> Result<Inbound, ProtocolError> {
-    if line.len() > MAX_LINE_BYTES {
-        return Err(ProtocolError::TooLong { len: line.len() });
-    }
-    let trimmed = line.trim();
-    if trimmed.is_empty() {
-        return Err(ProtocolError::Empty);
-    }
+/// Parse tin của core (không có tiền tố) từ object đã đọc. `parse_line` gọi sau khi định tuyến.
+pub(super) fn parse(value: serde_json::Value) -> Result<Inbound, ProtocolError> {
     let wire: WireInbound =
-        serde_json::from_str(trimmed).map_err(|e| ProtocolError::Invalid(e.to_string()))?;
+        serde_json::from_value(value).map_err(|e| ProtocolError::Invalid(e.to_string()))?;
     Inbound::try_from(wire)
 }
 
@@ -234,39 +191,3 @@ pub fn encode_line(msg: &Outbound) -> String {
     line.push('\n');
     line
 }
-
-// ---------- Lỗi ----------
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ProtocolError {
-    Empty,
-    TooLong {
-        len: usize,
-    },
-    /// Không phải JSON, thiếu `t`, `t` lạ, thiếu trường hoặc sai kiểu.
-    Invalid(String),
-    /// Đúng cú pháp nhưng giá trị vô nghĩa.
-    Semantic(String),
-}
-
-fn semantic(msg: String) -> ProtocolError {
-    ProtocolError::Semantic(msg)
-}
-
-impl fmt::Display for ProtocolError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Empty => write!(f, "empty line"),
-            Self::TooLong { len } => {
-                write!(f, "line too long: {len} bytes (max {MAX_LINE_BYTES})")
-            }
-            Self::Invalid(e) => write!(f, "invalid message: {e}"),
-            Self::Semantic(e) => write!(f, "invalid value: {e}"),
-        }
-    }
-}
-
-impl std::error::Error for ProtocolError {}
-
-#[cfg(test)]
-mod tests;
