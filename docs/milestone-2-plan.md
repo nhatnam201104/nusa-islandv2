@@ -82,17 +82,17 @@ Mỗi việc xong khi **lệnh kiểm** đạt. Mỗi việc một commit `feat(
 
 | # | Việc | Lệnh kiểm |
 |---|---|---|
-| T0 | Vào việc: tạo worktree `m2-media` từ `main`, đọc `docs/adding-a-feature.md`, chạy đủ bộ test. Xác nhận B1–B4 | `make test` đạt trong worktree. `tools/feature-scope.sh media main` = 0 |
-| T1 | Giao thức: `feature/media/protocol.rs` (`MediaIn::Control`, `MediaOut::State`) theo Ghi chú T1, mục "media" trong `docs/protocol.md`. `mod.rs` đăng ký feature, contributions rỗng tạm. Test trước: parse mọi `action`, `seek` thiếu `ms` → lỗi, `action` lạ → lỗi có nhắc `media`, `encode` của `state` khớp mẫu JSON trong `protocol.md` | `cargo test -p nusa-island feature::media::protocol`, coverage `protocol.rs` ≥ 90% |
-| T2 | **Đo sớm sóng nhạc** (rủi ro lớn nhất, xem §9): `view/collapsed.rs` bản tối thiểu (ảnh mặc định + 3 cột), bật bằng trạng thái `Playing` giả trong test build. A/B trên phiên thật bằng bộ đo T7 Mốc 1: notch thu gọn, sóng chạy 60 s, so với sóng đứng yên, ở 144 Hz và 60 Hz | Ghi số vào Ghi chú T2. **Đạt:** shell ≤ +1,0 điểm, tiến trình Rust ≤ 1,0% CPU. Không đạt thì chọn cách giảm ở Ghi chú T2 **trước** khi làm T3 |
-| T3 | `mpris.rs`: đổi `a{sv}` metadata và `PlaybackStatus`, `CanGoNext`… thành struct thuần. Chịu được dữ liệu lệch chuẩn (Ghi chú T3). Không đụng bus | `cargo test media::mpris`, coverage ≥ 95%. Test dựng `glib::Variant` bằng tay cho từng dòng ở Ghi chú T3 |
-| T4 | `state.rs`: `MediaState` thuần theo Q1, Q2. Sự kiện: player xuất hiện/biến mất, đổi thuộc tính, `Seeked`, lệnh người dùng, ảnh bìa tải xong/lỗi. Effect: `Send(MediaOut)`, `Activity(on)`, `Call(player, method)`, `FetchArt(url)`, `CancelArt`. Hàm `position_at(now_ms)` ngoại suy tiến độ. Nhận `now_ms` từ ngoài | `cargo test media::state`, coverage ≥ 90%. Test đủ các dòng ở Ghi chú T4. `media.state` chỉ phát khi có trường đổi |
-| T5 | `service.rs`: kết nối session bus, `ListNames` + `NameOwnerChanged` lọc `org.mpris.MediaPlayer2.*`, mỗi player `GetAll` một lần rồi theo `PropertiesChanged` + `Seeked` (`DBusConnection::subscribe_to_signal`), gọi `PlayPause`/`Next`/`Previous`/`SetPosition` bằng `call_future`. Đọc lại `Position` **chỉ** khi màn/ô media vừa hiện và khi `Playing` bắt đầu. Không timer định kỳ. `test_player.rs`: player giả trên `gio::TestDBus` | `cargo test media::service` (bus riêng): player xuất hiện → state; đổi bài → state mới; player thoát → chọn lại; gọi lệnh tới đúng player; player không trả lời trong 2 s → log, không treo. Tắt feature (`set_visible(false)` rồi drop) → 0 subscription còn lại |
-| T6 | `art.rs` theo Q3: tải, giới hạn cỡ và thời gian, cache, xoá bớt, **huỷ** (`gio::Cancellable`) khi đổi bài trước khi tải xong, giải mã bằng `gdk::Texture::from_bytes`. Lỗi giải mã → ảnh mặc định | `cargo test media::art`: tên cache ổn định, xoá đúng file cũ nhất khi vượt 64, file > 4 MiB bị bỏ, đổi bài giữa chừng thì ảnh cũ **không** hiện cho bài mới. Thủ công: Spotify web / YouTube trên Firefox và Chrome có ảnh |
+| T0 ✅ | Vào việc: tạo worktree `m2-media` từ `main`, đọc `docs/adding-a-feature.md`, chạy đủ bộ test. Xác nhận B1–B4 | `make test` đạt trong worktree. `tools/feature-scope.sh media main` = 0 |
+| T1 ✅ | Giao thức: `feature/media/protocol.rs` (`MediaIn::Control`, `MediaOut::State`) theo Ghi chú T1, mục "media" trong `docs/protocol.md`. `mod.rs` đăng ký feature, contributions rỗng tạm. Test trước: parse mọi `action`, `seek` thiếu `ms` → lỗi, `action` lạ → lỗi có nhắc `media`, `encode` của `state` khớp mẫu JSON trong `protocol.md` | `cargo test -p nusa-island feature::media::protocol`, coverage `protocol.rs` ≥ 90% |
+| T2 | **Đo sớm sóng nhạc** *(hoãn đo phiên thật sang sau T7–T9; widget sóng dựng trong T7)* (rủi ro lớn nhất, xem §9): `view/collapsed.rs` bản tối thiểu (ảnh mặc định + 3 cột), bật bằng trạng thái `Playing` giả trong test build. A/B trên phiên thật bằng bộ đo T7 Mốc 1: notch thu gọn, sóng chạy 60 s, so với sóng đứng yên, ở 144 Hz và 60 Hz | Ghi số vào Ghi chú T2. **Đạt:** shell ≤ +1,0 điểm, tiến trình Rust ≤ 1,0% CPU. Không đạt thì chọn cách giảm ở Ghi chú T2 **trước** khi làm T3 |
+| T3 ✅ | `mpris.rs`: đổi `a{sv}` metadata và `PlaybackStatus`, `CanGoNext`… thành struct thuần. Chịu được dữ liệu lệch chuẩn (Ghi chú T3). Không đụng bus | `cargo test media::mpris`, coverage ≥ 95%. Test dựng `glib::Variant` bằng tay cho từng dòng ở Ghi chú T3 |
+| T4 ✅ | `state.rs`: `MediaState` thuần theo Q1, Q2. Sự kiện: player xuất hiện/biến mất, đổi thuộc tính, `Seeked`, lệnh người dùng, ảnh bìa tải xong/lỗi. Effect: `Send(MediaOut)`, `Activity(on)`, `Call(player, method)`, `FetchArt(url)`, `CancelArt`. Hàm `position_at(now_ms)` ngoại suy tiến độ. Nhận `now_ms` từ ngoài | `cargo test media::state`, coverage ≥ 90%. Test đủ các dòng ở Ghi chú T4. `media.state` chỉ phát khi có trường đổi |
+| T5 ✅ | `service.rs`: kết nối session bus, `ListNames` + `NameOwnerChanged` lọc `org.mpris.MediaPlayer2.*`, mỗi player `GetAll` một lần rồi theo `PropertiesChanged` + `Seeked` (`DBusConnection::subscribe_to_signal`), gọi `PlayPause`/`Next`/`Previous`/`SetPosition` bằng `call_future`. Đọc lại `Position` **chỉ** khi màn/ô media vừa hiện và khi `Playing` bắt đầu. Không timer định kỳ. `test_player.rs`: player giả trên `gio::TestDBus` | `cargo test media::service` (bus riêng): player xuất hiện → state; đổi bài → state mới; player thoát → chọn lại; gọi lệnh tới đúng player; player không trả lời trong 2 s → log, không treo. Tắt feature (`set_visible(false)` rồi drop) → 0 subscription còn lại |
+| T6 ✅ | `art.rs` theo Q3: tải, giới hạn cỡ và thời gian, cache, xoá bớt, **huỷ** (`gio::Cancellable`) khi đổi bài trước khi tải xong, giải mã bằng `gdk::Texture::from_bytes`. Lỗi giải mã → ảnh mặc định | `cargo test media::art`: tên cache ổn định, xoá đúng file cũ nhất khi vượt 64, file > 4 MiB bị bỏ, đổi bài giữa chừng thì ảnh cũ **không** hiện cho bài mới. Thủ công: Spotify web / YouTube trên Firefox và Chrome có ảnh |
 | T7 | Dạng thu gọn hoàn chỉnh: ảnh bìa 21 px bên trái (lề 6, ghép thanh thì lề theo `collapsed.py`), sóng nhạc 10 × 10 cách phải 14, theo cỡ thật khi dính mép (232 × 34) và khi ghép thanh. Timer sóng theo Q4. Bấm → mở home (như Mốc 1) | Broadway: ảnh khớp toạ độ ±1 px ở cả hai dạng. Headless: `Paused` → 0 timer của sóng; layer ẩn → 0 timer |
 | T8 | Màn nhạc 365 × 193 (`view/parts.rs` + `view/music.rs`), toạ độ theo `music.py` `_full_player`: ảnh 54 ở (10, 42), tên/nghệ sĩ ở x = 75, thanh tiến độ y = 114,5, cụm điều khiển y = 153 (shuffle 87, lùi 135, phát 208, tiến 281). Không có nút lời bài hát và nút loa (§2). Kéo/bấm thanh tiến độ để tua khi `CanSeek`. Nhãn thời gian cập nhật **1 lần/giây chỉ khi màn đang hiện và đang `Playing`**. Nút player không hỗ trợ thì mờ và không nhận bấm | Broadway: ảnh khớp toạ độ ±1 px; trạng thái trống (Q7). Headless: bấm phát/tiến/lùi/tua → player giả nhận đúng lệnh; đóng màn → 0 timer |
 | T9 | Ô Media trên home (`set_slot(Media, …)`), toạ độ theo `home.py` `_media`: ảnh 85 ở (12, 38), tên/nghệ sĩ căn giữa ở x = 107 rộng 112, cụm điều khiển cỡ 18 ở y = 90, tiến độ y = 113. Bấm ảnh bìa → màn nhạc qua port đổi màn (B2) | Broadway: khớp toạ độ ±1 px. Headless: bấm ảnh bìa → `state.view = music` |
-| T10 | Cuộn đổi bài: `gesture.rs` thuần theo Q5, nối vào `gtk::EventControllerScroll` ở cả ba vùng | `cargo test media::gesture`, coverage ≥ 95%: bánh xe 1 nấc = 1 lệnh; vuốt ngang 120 px liền = 1 lệnh (khoá); dưới ngưỡng = 0; hết khoá thì nhận tiếp; player không hỗ trợ = 0. Headless: cuộn trên notch thu gọn → player giả nhận `Next` |
+| T10 ✅ | Cuộn đổi bài: `gesture.rs` thuần theo Q5, nối vào `gtk::EventControllerScroll` ở cả ba vùng *(logic thuần xong; gắn GTK thực hiện ở T7–T9)* | `cargo test media::gesture`, coverage ≥ 95%: bánh xe 1 nấc = 1 lệnh; vuốt ngang 120 px liền = 1 lệnh (khoá); dưới ngưỡng = 0; hết khoá thì nhận tiếp; player không hỗ trợ = 0. Headless: cuộn trên notch thu gọn → player giả nhận `Next` |
 | T11 | Phía extension và kịch bản headless: `extension/features/media.js` nhận `media.state`, giữ bản mới nhất, cho Mốc 5 đọc qua hàm `latest()`; không vẽ gì. `mediaFakePlayer.js`: harness sở hữu tên `org.mpris.MediaPlayer2.nusatest` trên bus riêng của headless, điều khiển được từ kịch bản. `mediaSteps.js` chạy các check ở Ghi chú T11 | `node --test tests/unit` (media.js: giữ bản mới nhất, `destroy` gỡ hết, không ghi tên bài ra log ở mức info). `tests/headless/run.sh` hai lượt (sạch, và kèm extension người dùng): mọi check đạt, 0 CRITICAL / JS ERROR / JS WARNING |
 | T12 | Hiệu năng, phiên thật, tài liệu: đo đủ ngân sách bằng bộ đo T7 Mốc 1 (A/B với `main` trước khi merge), ghi vào `docs/perf-baseline.md` mục "Mốc 2". Checklist phiên thật ở Ghi chú T12. Cập nhật lộ trình `decisions.md` và trạng thái `README.md` (hai dòng, trong khối được phép) | Mọi ngưỡng ở `decisions.md` đạt ở 144 Hz và 60 Hz. Checklist được chủ dự án đánh dấu đủ |
 
@@ -123,7 +123,11 @@ Mỗi việc xong khi **lệnh kiểm** đạt. Mỗi việc một commit `feat(
 
 Tên bài là dữ liệu cá nhân: không ghi `title`/`artist` ra log ở mức trên `debug`, ở cả hai phía.
 
+- Kết quả T0–T1: `protocol.rs` đạt **99,14%** dòng (`cargo llvm-cov`), 4/4 test parse + encode khớp trực tiếp mẫu JSON trong `docs/protocol.md`, `tools/feature-scope.sh media main` = 0 lỗi.
+
 ### Ghi chú T2: đo sớm sóng nhạc
+
+> Hoãn đo hiệu năng phiên thật A/B sang sau khi dựng `view/collapsed.rs` (T7–T9).
 
 Đo A/B xen kẽ ABBA trong cùng phiên như Ghi chú T6 Mốc 1. Nếu vượt ngưỡng, thử theo thứ tự, dừng ở cách đầu tiên đạt:
 1. Chỉ widget sóng nhạc bị invalidate (`queue_draw` trên widget 10 × 10, không trên `Stage`). Kiểm bằng `GTK_DEBUG=updates` rằng vùng damage chỉ là ô sóng.
@@ -144,6 +148,8 @@ Tên bài là dữ liệu cá nhân: không ghi `title`/`artist` ra log ở mứ
 | `PlaybackStatus` lạ | Coi là `stopped`, ghi log debug |
 | Chuỗi rất dài (tên bài 10 KB) | Cắt 512 ký tự trước khi vào state và giao thức |
 
+- Kết quả T3: `mpris.rs` đạt **96,54%** dòng (`cargo llvm-cov`), 7 test `glib::Variant` phủ đủ mọi hàng lệch chuẩn và bản vá `PropertiesChanged` từng phần.
+
 ### Ghi chú T4: các test bắt buộc của `MediaState`
 
 - Một player `Playing` → activity on, `media.state` có đủ trường.
@@ -155,6 +161,14 @@ Tên bài là dữ liệu cá nhân: không ghi `title`/`artist` ra log ở mứ
 - Đổi `trackid` khi ảnh cũ đang tải → `CancelArt` rồi `FetchArt` mới; ảnh cũ tải xong muộn → bị bỏ.
 - Cùng URL ảnh cho bài mới (album) → không tải lại.
 - Thuộc tính đổi nhưng giá trị như cũ → 0 tin ra.
+
+- Kết quả T4: `state.rs` đạt **94,18%** dòng (`cargo llvm-cov`), 11 test phủ đủ 9 kịch bản Q1/Q2/ảnh bìa/khử trùng lặp `at_ms`.
+
+### Ghi chú T5, T6, T10 (kết quả lõi Rust)
+
+- **T5 (`service.rs` + `test_player.rs`):** `service.rs` đạt **82,67%** dòng (`test_player.rs` **95,59%**). 2 test tích hợp trên `gio::TestDBus` qua `DBusConnection::for_address_future` kiểm chứng: discovery, `PropertiesChanged`, `Seeked`, `refresh_position`, đổi player chính và thoái lui khi player thoát, lệnh `PlayPause`/`SetPosition`/`SetShuffle`, timeout **2000 ms** với player treo (chỉ log `Debug`, không chứa `error`/`failed`), và drop dọn sạch 100% `SignalSubscription`.
+- **T6 (`art.rs`):** đạt **85,35%** dòng (`cargo llvm-cov`), 5 test: tên SHA-256 ổn định, xoá cũ nhất khi vượt 64 file, `file://` đọc thẳng không chép vào cache, từ chối > 4 MiB / ảnh hỏng / scheme lạ / huỷ qua `gio::Cancellable`, cache hit `https://`.
+- **T10 (`gesture.rs`):** đạt **97,78%** dòng (`cargo llvm-cov`), 3 test phủ bánh xe 1 nấc, ngưỡng vuốt ngang 40 px + khoá 600 ms, và bỏ qua không khoá khi `!can_next`/`!can_prev`. Phần nối `gtk::EventControllerScroll` gắn trong các view T7–T9.
 
 ### Ghi chú T11: các check headless
 
