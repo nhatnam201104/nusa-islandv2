@@ -672,7 +672,12 @@ fn spawn_local_handle<F: std::future::Future<Output = ()> + 'static>(
     fut: F,
 ) -> Option<glib::JoinHandle<()>> {
     let ctx = glib::MainContext::ref_thread_default();
-    let _guard = ctx.acquire().ok()?;
+    // Chỉ spawn khi luồng hiện tại đang sở hữu thread-default MainContext (production GTK
+    // hoặc test chạy trong `with_thread_default`), tránh bỏ sót `TaskSource` `!Send` trên
+    // `MainContext::default()` làm panic `ThreadGuard` khi `g_test_dbus_down` chạy.
+    if !ctx.is_owner() {
+        return None;
+    }
     Some(ctx.spawn_local(fut))
 }
 
@@ -768,48 +773,76 @@ mod tests {
     use crate::feature::ActivityUpdate;
     use crate::feature::system::state::{OsdDisplay, SystemEffect, SystemState};
 
-    fn run_async_test<F: Future<Output = ()> + 'static>(fut: F) {
-        use std::sync::Arc;
+    struct TestBusGuard(gio::TestDBus);
+
+    impl Drop for TestBusGuard {
+        fn drop(&mut self) {
+            self.0.down();
+        }
+    }
+
+    /// Khởi tạo `gio::TestDBus` (`up`/`down`) bên ngoài `ctx.spawn_local` để tránh
+    /// `g_test_dbus_up/down` lặp lại `GMainContext` khi `futures_executor::enter` đang hoạt động
+    /// (gây `EnterError` / `SIGABRT`).
+    fn run_dbus_test<F, Fut>(f: F)
+    where
+        F: FnOnce(String) -> Fut + 'static,
+        Fut: Future<Output = ()> + 'static,
+    {
         use std::sync::atomic::{AtomicBool, Ordering};
+        use std::sync::{Arc, Mutex};
 
-        // Mỗi test chạy trên một MainContext riêng để không đụng độ giữa các luồng cargo test.
-        let ctx = glib::MainContext::new();
-        ctx.with_thread_default(|| {
-            let main_loop = glib::MainLoop::new(Some(&ctx), false);
+        static TEST_DBUS_LOCK: Mutex<()> = Mutex::new(());
+        let _lock = TEST_DBUS_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+
+        let test_dbus = gio::TestDBus::new(gio::TestDBusFlags::NONE);
+        test_dbus.up();
+        let bus_guard = TestBusGuard(test_dbus);
+        let addr = bus_guard.0.bus_address().expect("bus_address").to_string();
+
+        {
+            // Mỗi test chạy trên một MainContext riêng để không đụng độ giữa các luồng cargo test.
+            let ctx = glib::MainContext::new();
             let timed_out = Arc::new(AtomicBool::new(false));
-            let loop_timeout = main_loop.clone();
-            let timed_out_flag = Arc::clone(&timed_out);
-            let timeout_src = glib::timeout_source_new(
-                Duration::from_secs(5),
-                None,
-                glib::Priority::DEFAULT,
-                move || {
-                    timed_out_flag.store(true, Ordering::SeqCst);
-                    loop_timeout.quit();
-                    glib::ControlFlow::Break
-                },
-            );
-            timeout_src.attach(Some(&ctx));
-
-            let loop_done = main_loop.clone();
             let finished = Arc::new(AtomicBool::new(false));
-            let finished_flag = Arc::clone(&finished);
-            ctx.spawn_local(async move {
-                fut.await;
-                finished_flag.store(true, Ordering::SeqCst);
-                loop_done.quit();
-            });
+            ctx.with_thread_default(|| {
+                let main_loop = glib::MainLoop::new(Some(&ctx), false);
+                let loop_timeout = main_loop.clone();
+                let timed_out_flag = Arc::clone(&timed_out);
+                let timeout_src = glib::timeout_source_new(
+                    Duration::from_secs(5),
+                    None,
+                    glib::Priority::DEFAULT,
+                    move || {
+                        timed_out_flag.store(true, Ordering::SeqCst);
+                        loop_timeout.quit();
+                        glib::ControlFlow::Break
+                    },
+                );
+                timeout_src.attach(Some(&ctx));
 
-            main_loop.run();
-            if !timed_out.load(Ordering::SeqCst) {
-                timeout_src.destroy();
-            }
+                let loop_done = main_loop.clone();
+                let finished_flag = Arc::clone(&finished);
+                ctx.spawn_local(async move {
+                    f(addr).await;
+                    finished_flag.store(true, Ordering::SeqCst);
+                    loop_done.quit();
+                });
+
+                main_loop.run();
+                if !timed_out.load(Ordering::SeqCst) {
+                    timeout_src.destroy();
+                }
+            })
+            .expect("acquire per-test MainContext");
+            while ctx.iteration(false) {}
             assert!(
                 !timed_out.load(Ordering::SeqCst) && finished.load(Ordering::SeqCst),
                 "test async D-Bus quá hạn 5 giây"
             );
-        })
-        .expect("acquire per-test MainContext");
+        }
+
+        drop(bus_guard);
     }
 
     async fn connect_test_bus(addr: &str) -> gio::DBusConnection {
@@ -860,11 +893,7 @@ mod tests {
 
     #[test]
     fn upower_and_bluez_mock_dbus_drive_state_and_clean_teardown() {
-        run_async_test(async {
-            let test_dbus = gio::TestDBus::new(gio::TestDBusFlags::NONE);
-            test_dbus.up();
-            let addr = test_dbus.bus_address().expect("bus_address").to_string();
-
+        run_dbus_test(|addr| async move {
             let mock_conn = connect_test_bus(&addr).await;
             let client_conn = connect_test_bus(&addr).await;
 
@@ -1163,22 +1192,20 @@ mod tests {
 
             let _ = mock_conn.unregister_object(upower_reg);
             let _ = mock_conn.unregister_object(bluez_reg);
-            test_dbus.down();
+            let _ = mock_conn.close_future().await;
+            let _ = client_conn.close_future().await;
         });
     }
 
     #[test]
     fn missing_upower_and_bluez_log_strictly_at_debug_without_error_or_failed() {
-        run_async_test(async {
-            let test_dbus = gio::TestDBus::new(gio::TestDBusFlags::NONE);
-            test_dbus.up();
-            let addr = test_dbus.bus_address().expect("bus_address");
+        run_dbus_test(|addr| async move {
             let client_conn = connect_test_bus(&addr).await;
 
             let logs = Rc::new(RefCell::new(Vec::<(LogLevel, String)>::new()));
             let logs_c = Rc::clone(&logs);
             let service = SystemService::start_with_connection(
-                client_conn,
+                client_conn.clone(),
                 Rc::new(|_| {}),
                 Rc::new(move |lvl, msg| logs_c.borrow_mut().push((lvl, msg))),
             );
@@ -1192,16 +1219,13 @@ mod tests {
             }
 
             drop(service);
-            test_dbus.down();
+            let _ = client_conn.close_future().await;
         });
     }
 
     #[test]
     fn rapid_meters_and_visibility_toggling_and_drop_leave_zero_leaked_timers() {
-        run_async_test(async {
-            let test_dbus = gio::TestDBus::new(gio::TestDBusFlags::NONE);
-            test_dbus.up();
-            let addr = test_dbus.bus_address().expect("bus_address");
+        run_dbus_test(|addr| async move {
             let client_conn = connect_test_bus(&addr).await;
 
             let meters_count = Rc::new(RefCell::new(0usize));
@@ -1210,7 +1234,7 @@ mod tests {
             let logs_c = Rc::clone(&logs);
 
             let service = SystemService::start_with_connection(
-                client_conn,
+                client_conn.clone(),
                 Rc::new(move |ev| {
                     if matches!(ev, SystemEvent::MetersTick { .. }) {
                         *meters_c.borrow_mut() += 1;
@@ -1252,8 +1276,7 @@ mod tests {
                 let lower = msg.to_lowercase();
                 assert!(!lower.contains("error") && !lower.contains("failed"), "{msg}");
             }
-
-            test_dbus.down();
+            let _ = client_conn.close_future().await;
         });
     }
 }
