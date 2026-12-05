@@ -2,6 +2,8 @@
 
 > Ngày lập: 2026-12-05. Đầu vào: `docs/decisions.md`, `docs/milestone-1-plan.md`, code Mốc 1, các màn mẫu trong `spikes/notch-window/extension/nook/views/`.
 > Người nhận việc chưa biết gì về dự án thì làm **T0 trước**, không bỏ qua. Mọi việc khác giả định đã qua T0.
+>
+> **Trạng thái: đóng tạm 2026-12-06** (chủ dự án chốt). Code T1–T10 và tài liệu T11 đã xong; phần đo A/B trên phiên thật của T11 (`make install` + `make perf`) được hoãn để gộp đo sau khi hoàn thành Mốc 2 và Mốc 3. Mốc 2–4 đủ điều kiện chạy song song ngay.
 
 ## 1. Mục tiêu (Goal)
 
@@ -92,7 +94,7 @@ Mỗi việc xong khi **lệnh kiểm** ở cột cuối chạy đạt. Mỗi vi
 | T8 ✅ | Khung feature extension: `extension/features/index.js` liệt kê sẵn 4 feature, mỗi feature một file stub theo hợp đồng ở §7 Ghi chú T8. `session.js` chuyển tin có tiền tố cho đúng feature, gọi `onClientReady()` khi tiến trình (re)start, `destroy()` theo thứ tự ngược lúc tạo. Lỗi trong một feature được bắt và ghi log, không làm hỏng feature khác hay session. Router tách ra hàm thuần để test bằng node | `node --test tests/unit` (router: đúng feature, tiền tố lạ → log, feature ném lỗi → các feature khác vẫn nhận tin). `tests/headless/run.sh`: bật/tắt 20 lần, 0 CRITICAL, không sót actor/signal/timer |
 | T9 ✅ | Feature `demo` + kịch bản headless: Rust `feature/demo` (Q5) nhận `demo.activity {kind, on, ms}`, `demo.fill {slot}` và cấp một tab `demo`. Harness gửi tin qua `session.notchClient.send()`. `tests/headless/run.sh` đặt `NUSA_DEMO=1` cho gnome-shell (launcher của extension kế thừa môi trường). Thêm `foundationSteps.js` và 4 file step stub. Các check ở §7 Ghi chú T9 | `tests/headless/run.sh` hai lượt (sạch, và kèm `liquid-glass` + `hidetopbar` như Mốc 1): mọi check đạt. `cargo build --release` không chứa chuỗi `demo.activity` (`strings target/release/nusa-island \| grep -c demo.activity` = 0) |
 | T10 ✅ | Kiểm phạm vi: `tools/feature-scope.txt` ghi feature → các đường dẫn được sửa; `tools/feature-scope.sh <feature> [base]` đọc `git diff --name-only base...HEAD`, **lỗi** khi sửa thư mục của feature khác hoặc file lõi, **cảnh báo** khi sửa file chung được phép (danh sách ở Ghi chú T10). Diễn tập: 3 nhánh tạm từ commit T9, mỗi nhánh thêm một tin + state giả trong thư mục của mình, merge cả 3 | Script: test bằng 3 diff mẫu (đúng phạm vi → 0; sửa feature khác → 1; sửa `model.rs` → 1). Diễn tập: merge 3 nhánh **0 xung đột**, `make test` đạt, xoá nhánh tạm |
-| T11 | Hiệu năng và tài liệu: đo A/B bằng bộ đo T7 Mốc 1, ghi vào `docs/perf-baseline.md` mục "Nền chung". Viết `docs/adding-a-feature.md` (các bước thêm feature, chỉ trỏ tới file thật). Cập nhật lộ trình trong `decisions.md`, trạng thái trong `README.md` | Mọi ngưỡng ở `decisions.md` vẫn đạt, chênh với nền Mốc 1 trong nhiễu A/B. Một người khác đọc `adding-a-feature.md` thêm được tin `media.ping` mà không phải hỏi |
+| T11 ⏸ | Hiệu năng và tài liệu: đo A/B bằng bộ đo T7 Mốc 1, ghi vào `docs/perf-baseline.md` mục "Nền chung". Viết `docs/adding-a-feature.md` (các bước thêm feature, chỉ trỏ tới file thật). Cập nhật lộ trình trong `decisions.md`, trạng thái trong `README.md` | Tài liệu xong (`adding-a-feature.md`, `decisions.md`, `README.md`, `perf-baseline.md` §7). **Treo:** đo A/B phiên thật (`make install` + `make perf`) hoãn sau khi xong Mốc 2–3 theo chốt của chủ dự án (2026-12-06) |
 
 ## 7. Ghi chú từng việc
 
@@ -350,6 +352,13 @@ Kết quả 2026-12-06:
 - Tách sẵn các mục con trong `docs/protocol.md` (cách nhau ≥ 6 dòng tĩnh) và các khối comment trong `.gschema.xml`.
 - Diễn tập 3 nhánh `tmp/rehearsal-{media,system,clipboard}` (mỗi nhánh thêm tin `ping`/`pong`, `state.rs` thuần, dùng đủ 4 cổng `Ports`, xử lý phía extension, thêm test JS, ghi `docs/protocol.md` và thêm khoá GSettings): cả 3 nhánh qua `tools/feature-scope.sh` với 0 lỗi; merge vào `tmp/rehearsal-merge` **0 xung đột**; `cargo test`, `clippy -D warnings`, `make test-js`, `make test-tools`, `glib-compile-schemas --strict --dry-run` đều đạt; đã xoá sạch các nhánh tạm.
 - Coverage (`tools/coverage.sh`): toàn crate **86,9% dòng / 85,0% region** (≥ 80%); `protocol/` **100%**, `activity.rs` **100%**, `tabs.rs` **98,7% dòng / 98,0% region** (đều ≥ 90%). `tests/install/run.sh`: 21/21 đạt.
+
+### Ghi chú T11: tài liệu và hoãn đo hiệu năng phiên thật
+
+Kết quả 2026-12-06:
+- Đã viết [`docs/adding-a-feature.md`](adding-a-feature.md) hướng dẫn đầy đủ từng bước (kèm ví dụ `media.ping` → `media.pong` khớp 100% với code đã diễn tập ở T10).
+- Đã cập nhật lộ trình ở [`docs/decisions.md`](decisions.md), trạng thái ở [`README.md`](../README.md), ghi nhận số đo headless và quyết định hoãn đo phiên thật ở [`docs/perf-baseline.md`](perf-baseline.md) §7.
+- Chủ dự án chốt hoãn phần `make install` + `make perf` trên phiên thật sang sau khi hoàn thành Mốc 2 và Mốc 3.
 
 ## 8. Tiêu chí đạt mốc
 

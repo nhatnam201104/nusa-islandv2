@@ -97,3 +97,16 @@ tools/perf/baseline.py frames --cycles 20
 ```
 
 Bộ đo bật/tắt extension và kính trong lúc chạy. Nếu bị dừng giữa chừng (Ctrl-C, đóng terminal, đăng xuất, tắt máy) thì nó vẫn trả cả hai về như cũ. Nếu gnome-shell không còn nhận lệnh, nó ghi thẳng vào gsettings. Đường SIGTERM đã kiểm trên phiên thật, còn đường ghi gsettings dự phòng mới có unit test cho phần tính danh sách. Lần đo lúc 19:24 chưa có cơ chế này: máy tắt giữa khối "tắt", nên extension bị để ở trạng thái tắt.
+
+## 7. Nền chung (T11 — hoãn đo phiên thật sang sau Mốc 2–3)
+
+> Trạng thái 2026-12-06: chủ dự án chốt **hoãn đo A/B phiên thật (`make perf`)** của Nền chung để gộp đo một lần sau khi hoàn thành Mốc 2 và Mốc 3.
+
+Số đo tự động đã kiểm trong sandbox (2026-12-06, nhánh `foundation`, commit T9–T10):
+
+| Chỉ số (headless 1920×1080@60 + Broadway) | Kết quả | Ngưỡng |
+|---|---|---|
+| Kính A/B mở/đóng (sạch, `NUSA_DEMO=1`) | 4,47% so với 4,16% (**+0,31 điểm**) | ≤ +1,0 điểm ✅ |
+| Kính A/B mở/đóng (MacTahoe + 6 extension gồm `liquid-glass`, `hidetopbar`) | 7,99% so với 7,02% (**+0,97 điểm**) | ≤ +1,0 điểm ✅ |
+| Đứng yên 8 s trên Broadway (mở `demo` có nội dung + thanh tab 8 icon) | 0 khung | 0 ✅ |
+| Bật/tắt 20 vòng (sạch / 6 extension người dùng) | 0 CRITICAL / JS ERROR / JS WARNING, 0 actor/process sót | 0 ✅ |

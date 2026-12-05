@@ -2,7 +2,7 @@
 
 Notch động ở giữa mép trên màn hình cho GNOME Shell 50 (Wayland), dùng trên Ubuntu 26.04.
 
-Trạng thái: **Mốc 1 (khung vỏ)**: notch ghim giữa mép trên, ẩn khi nhàn rỗi, hiện khi đẩy chuột lên mép, mở/đóng, kính blur. Chưa có dữ liệu (nhạc, hệ thống…): từ Mốc 2.
+Trạng thái: **Nền chung xong** (Mốc 1 khung vỏ + khung feature cho Mốc 2–5: giao thức chia tiền tố, `ActivityBoard`, cross-fade nội dung, thanh tab 7 icon, màn home 5 ô, router phía extension, kiểm phạm vi song song). Dữ liệu thật (nhạc, hệ thống, clipboard, lock screen): bắt đầu từ Mốc 2.
 
 ## Kiến trúc
 
@@ -15,7 +15,7 @@ Chi tiết và các quyết định: [`docs/decisions.md`](docs/decisions.md).
 
 | Đường dẫn | Nội dung |
 |---|---|
-| `docs/` | Quyết định kiến trúc, ngân sách hiệu năng |
+| `docs/` | Quyết định kiến trúc, giao thức (`protocol.md`), hướng dẫn thêm feature (`adding-a-feature.md`), kế hoạch các mốc, ngân sách hiệu năng |
 | `crates/nusa-island/` | Tiến trình notch (Rust, GTK4) |
 | `extension/` | Extension GNOME Shell `nusa-island@nhatnam201104.github.io` |
 | `tests/` | `unit/` (JS thuần), `headless/` (gnome-shell headless), `install/` (cài đặt trong sandbox) |
