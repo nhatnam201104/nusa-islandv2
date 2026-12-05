@@ -21,14 +21,16 @@ Môi trường đích: Ubuntu 26.04, GNOME Shell 50.1 (Mutter 18, Wayland). Lapt
 
 ## Lộ trình
 
+Giao diện không có phase riêng: mỗi màn trong video (mẫu Python ở `spikes/notch-window/extension/nook/views/`) được viết lại bằng Rust cùng mốc cấp dữ liệu cho nó.
+
 | Mốc | Nội dung |
 |---|---|
 | 1 | Khung vỏ: ghim cửa sổ, dời đồng hồ, mở/đóng, ẩn khi overview/fullscreen/khoá máy, bộ đo ngân sách hiệu năng. Cơ chế ghim theo [`spikes/notch-window`](../spikes/notch-window/README.md), kể cả các bẫy đã gặp. Kế hoạch: [`milestone-1-plan.md`](milestone-1-plan.md) |
-| 2 | Media (MPRIS, ảnh bìa, điều khiển, cuộn đổi bài) |
-| 3 | Hệ thống & OSD (volume/brightness, pin, Bluetooth, mixer từng app) |
+| 2 | Media (MPRIS, ảnh bìa, điều khiển, cuộn đổi bài). Màn: dạng thu gọn có sóng nhạc, màn nhạc, ô media của màn home |
+| 3 | Hệ thống & OSD (volume/brightness, pin, Bluetooth, mixer từng app). Màn: ô mixer và CPU/RAM của màn home |
 | 4 | Clipboard (watcher trong extension, lưu SQLite trong tiến trình Rust) |
 | 5 | Lock screen (St trong extension, chỉ media/timer, không lộ clipboard) |
-| 6+ | AI agents, năng suất, file, thời tiết…: sắp xếp khi tới |
+| 6+ | AI agents, năng suất, file, thời tiết…: sắp xếp khi tới. Màn đã có trong spike, chờ mốc: lịch + dải lịch và hẹn giờ của home (năng suất), khay tệp (file), nhắc chữ (năng suất) |
 
 ## Ngân sách hiệu năng (Mốc 1, hàng rào hồi quy cho mọi mốc sau)
 
