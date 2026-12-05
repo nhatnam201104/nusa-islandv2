@@ -10,8 +10,8 @@ use std::panic::{self, AssertUnwindSafe};
 use std::rc::Rc;
 
 use super::{
-    ActivityUpdate, Contributions, Feature, FeatureId, FeatureIn, FeatureOut, HomeSlot, Ports,
-    ViewTarget,
+    ActivityUpdate, CollapsedParts, Contributions, Feature, FeatureId, FeatureIn, FeatureOut,
+    HomeSlot, Ports, ViewTarget,
 };
 use crate::metrics::View;
 use crate::protocol::LogLevel;
@@ -100,7 +100,9 @@ impl Host {
     pub fn dispatch(&self, msg: &FeatureIn) {
         let id = msg.id();
         match self.slot(id) {
-            Some(slot) => self.call(slot, "on_message", |f| f.on_message(msg)),
+            Some(slot) => {
+                self.call(slot, "on_message", |f| f.on_message(msg));
+            }
             None => self.warn(format!("no feature {} for message, dropped", id.as_str())),
         }
     }
@@ -127,6 +129,27 @@ impl Host {
         self.slot_owners.get(&home_slot).copied()
     }
 
+    /// Feature có nội dung cho dạng thu gọn (và đang chạy).
+    pub fn has_collapsed(&self, id: FeatureId) -> bool {
+        self.slot(id)
+            .is_some_and(|s| s.contributions.collapsed && !s.has_failed.get())
+    }
+
+    /// Widget của màn, do chủ của nó dựng. Màn không có chủ, chủ đã hỏng hoặc không dựng gì: `None`.
+    pub fn build_view(&self, view: View) -> Option<gtk::Widget> {
+        let slot = self.slot(self.owner_of_view(view)?)?;
+        self.call(slot, "build_view", |f| f.build_view(view))
+            .flatten()
+    }
+
+    pub fn build_collapsed(&self, id: FeatureId) -> Option<CollapsedParts> {
+        if !self.has_collapsed(id) {
+            return None;
+        }
+        self.call(self.slot(id)?, "build_collapsed", |f| f.build_collapsed())
+            .flatten()
+    }
+
     /// Màn, ô home, vùng thu gọn của từng feature, theo thứ tự đăng ký.
     pub fn contributions(&self) -> impl Iterator<Item = (FeatureId, &Contributions)> {
         self.slots
@@ -143,18 +166,21 @@ impl Host {
         self.slots.iter().find(|s| s.feature.id() == id)
     }
 
-    fn call(&self, slot: &Slot, what: &str, f: impl FnOnce(&dyn Feature)) {
+    /// Gọi feature, bắt panic. `None` khi feature đã hỏng hoặc vừa panic.
+    fn call<T>(&self, slot: &Slot, what: &str, f: impl FnOnce(&dyn Feature) -> T) -> Option<T> {
         if slot.has_failed.get() {
-            return;
+            return None;
         }
         let feature = &*slot.feature;
-        if panic::catch_unwind(AssertUnwindSafe(|| f(feature))).is_err() {
+        let result = panic::catch_unwind(AssertUnwindSafe(|| f(feature)));
+        if result.is_err() {
             slot.has_failed.set(true);
             self.error(format!(
                 "feature {} panicked in {what}, disabled until restart",
                 feature.id().as_str()
             ));
         }
+        result.ok()
     }
 
     fn ports_for(&self, slot: &Slot) -> Ports {

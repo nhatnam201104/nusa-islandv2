@@ -89,6 +89,10 @@ fn route(
         media::PREFIX => media::protocol::parse(name, value).map(FeatureIn::Media),
         system::PREFIX => system::protocol::parse(name, value).map(FeatureIn::System),
         clipboard::PREFIX => clipboard::protocol::parse(name, value).map(FeatureIn::Clipboard),
+        #[cfg(debug_assertions)]
+        crate::feature::demo::PREFIX => {
+            crate::feature::demo::protocol::parse(name, value).map(FeatureIn::Demo)
+        }
         _ => Err(ProtocolError::Invalid(format!(
             "unknown feature `{prefix}` in message type `{tag}`"
         ))),

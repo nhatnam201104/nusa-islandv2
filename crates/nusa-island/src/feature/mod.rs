@@ -6,6 +6,8 @@
 //! không thread, không runtime async thứ hai (Q2), không timer khi không cần, không import feature khác.
 
 pub mod clipboard;
+#[cfg(debug_assertions)]
+pub mod demo;
 pub mod host;
 pub mod media;
 pub mod system;
@@ -27,10 +29,19 @@ pub enum FeatureId {
     Media,
     System,
     Clipboard,
+    /// Dữ liệu giả để kiểm khung (nền chung Q5): chỉ bản debug, chỉ bật khi `NUSA_DEMO=1`.
+    #[cfg(debug_assertions)]
+    Demo,
 }
 
 impl FeatureId {
-    pub const ALL: [FeatureId; 3] = [FeatureId::Media, FeatureId::System, FeatureId::Clipboard];
+    pub const ALL: &[FeatureId] = &[
+        FeatureId::Media,
+        FeatureId::System,
+        FeatureId::Clipboard,
+        #[cfg(debug_assertions)]
+        FeatureId::Demo,
+    ];
     pub const COUNT: usize = Self::ALL.len();
 
     /// Vị trí trong [`Self::ALL`], dùng làm chỉ số mảng (ví dụ `ActivityBoard`).
@@ -44,6 +55,8 @@ impl FeatureId {
             FeatureId::Media => media::PREFIX,
             FeatureId::System => system::PREFIX,
             FeatureId::Clipboard => clipboard::PREFIX,
+            #[cfg(debug_assertions)]
+            FeatureId::Demo => demo::PREFIX,
         }
     }
 }
@@ -54,6 +67,8 @@ pub enum FeatureIn {
     Media(MediaIn),
     System(SystemIn),
     Clipboard(ClipboardIn),
+    #[cfg(debug_assertions)]
+    Demo(demo::protocol::DemoIn),
     /// Chỉ có trong test của khung, vì enum của các feature thật còn rỗng.
     #[cfg(test)]
     Test {
@@ -68,6 +83,8 @@ impl FeatureIn {
             FeatureIn::Media(_) => FeatureId::Media,
             FeatureIn::System(_) => FeatureId::System,
             FeatureIn::Clipboard(_) => FeatureId::Clipboard,
+            #[cfg(debug_assertions)]
+            FeatureIn::Demo(_) => FeatureId::Demo,
             #[cfg(test)]
             FeatureIn::Test { to, .. } => *to,
         }
@@ -187,15 +204,44 @@ pub trait Feature {
     fn contributions(&self) -> Contributions {
         Contributions::default()
     }
+
+    /// Widget cho một màn trong `contributions().views`, cỡ `view.size()`, gốc toạ độ ở góc trên
+    /// trái thân panel. Gọi lười ở lần đầu màn được mở; widget được giữ lại cho các lần sau.
+    fn build_view(&self, _view: View) -> Option<gtk::Widget> {
+        None
+    }
+
+    /// Nội dung dạng thu gọn khi feature giữ activity (`contributions().collapsed`). Gọi một lần.
+    fn build_collapsed(&self) -> Option<CollapsedParts> {
+        None
+    }
+}
+
+/// Hai vùng của dạng thu gọn: hình vuông cạnh bằng chiều cao notch, sát mép trái và mép phải
+/// (`notch::collapsed`). Widget được căn giữa trong vùng của nó.
+pub struct CollapsedParts {
+    pub left: gtk::Widget,
+    pub right: gtk::Widget,
 }
 
 /// Mọi feature của bản dựng, theo thứ tự quyết định 2. Thêm feature thì thêm một dòng ở đây.
 pub fn registry() -> Vec<Rc<dyn Feature>> {
-    vec![
+    let features: Vec<Rc<dyn Feature>> = vec![
         Rc::new(media::Media),
         Rc::new(system::System),
         Rc::new(clipboard::Clipboard),
-    ]
+    ];
+    #[cfg(debug_assertions)]
+    let features = if demo::is_enabled() {
+        [
+            features,
+            vec![Rc::new(demo::Demo::default()) as Rc<dyn Feature>],
+        ]
+        .concat()
+    } else {
+        features
+    };
+    features
 }
 
 #[cfg(test)]

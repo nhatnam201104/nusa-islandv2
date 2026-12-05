@@ -72,6 +72,11 @@ impl View {
         PanelSize { width, height }
     }
 
+    /// Ngược của [`Self::as_str`].
+    pub fn from_name(name: &str) -> Option<View> {
+        View::ALL.into_iter().find(|v| v.as_str() == name)
+    }
+
     /// Tên dùng trong tin `state` gửi extension.
     pub const fn as_str(self) -> &'static str {
         match self {
@@ -129,6 +134,14 @@ mod tests {
                 .iter()
                 .all(|n| n.chars().all(|c| c.is_ascii_lowercase() || c == '-'))
         );
+    }
+
+    #[test]
+    fn names_round_trip() {
+        for v in View::ALL {
+            assert_eq!(View::from_name(v.as_str()), Some(v));
+        }
+        assert_eq!(View::from_name("nope"), None);
     }
 
     #[test]

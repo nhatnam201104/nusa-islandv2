@@ -81,7 +81,8 @@ impl ActivityBoard {
     /// Feature đang giữ dạng thu gọn tại `now_ms`, bỏ qua entry đã quá hạn dù chưa `expire`.
     pub fn holder(&self, now_ms: u64) -> Option<FeatureId> {
         FeatureId::ALL
-            .into_iter()
+            .iter()
+            .copied()
             .filter_map(|id| {
                 self.entries[id.index()]
                     .filter(|e| e.is_live(now_ms))

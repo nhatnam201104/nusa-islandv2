@@ -84,6 +84,16 @@ impl Feature for Fake {
     fn contributions(&self) -> Contributions {
         self.contributions.clone()
     }
+
+    fn build_view(&self, view: View) -> Option<gtk::Widget> {
+        self.record(format!("build_view({view:?})"));
+        None
+    }
+
+    fn build_collapsed(&self) -> Option<crate::feature::CollapsedParts> {
+        self.record("build_collapsed".into());
+        None
+    }
 }
 
 /// Ghi lại mọi thứ host đẩy ra Controller.
@@ -355,5 +365,57 @@ fn duplicate_feature_id_keeps_the_first() {
     host.dispatch(&msg(FeatureId::Media, 5));
     assert_eq!(first.calls(), ["on_message(5)"]);
     assert!(second.calls().is_empty());
+    assert_eq!(rec.errors().len(), 1);
+}
+
+fn media_with_music_and_collapsed(panic_on: Option<&'static str>) -> Rc<Fake> {
+    Fake::build(
+        FeatureId::Media,
+        panic_on,
+        Contributions {
+            views: vec![View::Music],
+            collapsed: true,
+            ..Contributions::default()
+        },
+    )
+}
+
+#[test]
+fn build_view_asks_only_the_owner() {
+    let media = media_with_music_and_collapsed(None);
+    let system = Fake::new(FeatureId::System);
+    let (host, _) = host(&[media.clone(), system.clone()]);
+    assert!(host.build_view(View::Music).is_none());
+    assert!(host.build_view(View::Calendar).is_none(), "no owner");
+    assert_eq!(media.calls(), ["build_view(Music)"]);
+    assert!(system.calls().is_empty());
+}
+
+#[test]
+fn collapsed_content_is_built_only_for_features_that_offer_it() {
+    let media = media_with_music_and_collapsed(None);
+    let system = Fake::new(FeatureId::System);
+    let (host, _) = host(&[media.clone(), system.clone()]);
+    assert!(host.has_collapsed(FeatureId::Media));
+    assert!(!host.has_collapsed(FeatureId::System));
+    assert!(!host.has_collapsed(FeatureId::Clipboard), "not registered");
+    host.build_collapsed(FeatureId::Media);
+    host.build_collapsed(FeatureId::System);
+    assert_eq!(media.calls(), ["build_collapsed"]);
+    assert!(system.calls().is_empty());
+}
+
+#[test]
+fn panic_while_building_disables_the_feature() {
+    let media = media_with_music_and_collapsed(Some("build_view"));
+    let (host, rec) = host(std::slice::from_ref(&media));
+    assert!(host.build_view(View::Music).is_none());
+    assert!(!host.is_running(FeatureId::Media));
+    assert!(
+        !host.has_collapsed(FeatureId::Media),
+        "a failed feature shows nothing"
+    );
+    assert!(host.build_collapsed(FeatureId::Media).is_none());
+    assert_eq!(media.calls(), ["build_view(Music)"]);
     assert_eq!(rec.errors().len(), 1);
 }
