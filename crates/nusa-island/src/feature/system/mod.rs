@@ -1,5 +1,6 @@
 //! Feature `system` (hệ thống và OSD, Mốc 3). Chỗ dành sẵn từ nền chung: đăng ký nhưng chưa làm gì.
 
+pub mod meters;
 pub mod protocol;
 
 use super::{Feature, FeatureId};
