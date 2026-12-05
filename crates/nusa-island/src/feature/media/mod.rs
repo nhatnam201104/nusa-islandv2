@@ -12,6 +12,7 @@ pub(in crate::feature::media) mod service;
 pub(in crate::feature::media) mod state;
 #[cfg(test)]
 mod test_player;
+pub(in crate::feature::media) mod view;
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -22,8 +23,8 @@ use self::protocol::{ControlAction, MediaIn};
 use self::service::{MediaService, ServiceSink};
 use self::state::{MediaEffect, MediaEvent, MediaState, PlayerSnapshot};
 use super::{
-    ActivityKind, ActivityUpdate, Contributions, Feature, FeatureId, FeatureIn, FeatureOut,
-    HomeSlot, Ports, ViewTarget,
+    ActivityKind, ActivityUpdate, CollapsedParts, Contributions, Feature, FeatureId, FeatureIn,
+    FeatureOut, HomeSlot, Ports, ViewTarget,
 };
 use crate::metrics::View;
 
@@ -65,7 +66,7 @@ impl Default for MediaInner {
 }
 
 /// Feature điều khiển và hiển thị trình phát nhạc MPRIS2.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Media {
     inner: Rc<RefCell<MediaInner>>,
 }
@@ -239,6 +240,24 @@ impl Feature for Media {
             home_slots: vec![HomeSlot::Media],
             collapsed: true,
         }
+    }
+
+    fn build_view(&self, view: View) -> Option<gtk::Widget> {
+        match view {
+            View::Music => Some(view::music::build(self)),
+            _ => None,
+        }
+    }
+
+    fn build_home_slot(&self, slot: HomeSlot) -> Option<gtk::Widget> {
+        match slot {
+            HomeSlot::Media => Some(view::home_slot::build(self)),
+            _ => None,
+        }
+    }
+
+    fn build_collapsed(&self) -> Option<CollapsedParts> {
+        Some(view::collapsed::build(self))
     }
 }
 
