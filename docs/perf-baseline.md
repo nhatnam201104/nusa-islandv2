@@ -57,8 +57,11 @@ Hai khối cùng trạng thái "bật" chênh nhau 1,97 điểm (18,05% và 16,0
 
 ## 4. Việc còn lại để đóng T7
 
-1. Tìm nguồn của nền 16–19% CPU / 900 wakeup/s của gnome-shell, rồi đo lại `idle` và `frames`.
-2. Giảm chi phí kính lúc animation ở 144 Hz xuống ≤ +1,0 điểm.
+> **Hoãn (chủ dự án chốt 2026-12-05):** đo lại sau khi hoàn thành toàn bộ các mốc, không đo lại giữa chừng.
+> Khi đo: đóng Edge, VS Code và mọi app đang vẽ liên tục, để máy yên ~10 phút, không tắt máy.
+
+1. ~~Tìm nguồn của nền 16–19% CPU / 900 wakeup/s của gnome-shell.~~ Đã tìm (2026-12-05 21:50): **Microsoft Edge** được mở lúc 21:32:23, 36 s trước khi đo, và chạy suốt bản đo. Renderer của Edge tốn trung bình ~49% CPU, tiến trình GPU ~32%. Capture sysprof 5 s lúc không ai chạm máy: Mutter vẫn vẽ ~60 khung/s trên eDP-1 và ~44 khung/s trên DP-2, client commit surface ~65 lần/s, chỉ vẽ lại vài vùng nhỏ cố định. Vậy số `idle` (§3.3) là nhiễu, và một phần khung rớt (§3.2) có thể do shell phải ghép khung của Edge. **Còn phải đo lại `idle` và `frames` khi nền sạch.**
+2. Giảm chi phí kính lúc animation ở 144 Hz xuống ≤ +1,0 điểm. Nên đo lại khi nền sạch trước, để có con số chính xác.
 3. Đo DP-2 60 Hz.
 
 ## 5. Cách đo lại
