@@ -4,25 +4,7 @@ use gtk::prelude::*;
 use gtk::{gdk, graphene, gsk};
 
 use crate::layout;
-use crate::model::tabbar_rect;
 use crate::shape::{self, Fill, Outline, Rect, Rgba, Segment};
-
-/// Thanh tab: viên nang tối, viền sáng mảnh (đo từ video, giống spike).
-const TABBAR_BACKGROUND: Rgba = Rgba {
-    r: 34.0 / 255.0,
-    g: 31.0 / 255.0,
-    b: 36.0 / 255.0,
-    a: 0.86,
-};
-const TABBAR_BORDER: Rgba = Rgba {
-    r: 1.0,
-    g: 1.0,
-    b: 1.0,
-    a: 0.07,
-};
-const TABBAR_BORDER_WIDTH: f32 = 1.0;
-/// Dưới ngưỡng này thanh tab coi như đã ẩn.
-const MIN_VISIBLE_ALPHA: f64 = 0.001;
 
 /// Lớp nền trong suốt phủ cả surface, vẽ mọi khung.
 ///
@@ -116,23 +98,4 @@ pub fn push_content_clip(snapshot: &gtk::Snapshot, outline: &Outline, is_resting
         corner(clip.bottom),
         corner(clip.bottom),
     ));
-}
-
-/// Thanh tab rỗng (Mốc 1 chưa có icon), bám theo đáy panel đang co giãn.
-pub fn draw_tabbar(snapshot: &gtk::Snapshot, panel: &Outline, alpha: f64) {
-    if alpha <= MIN_VISIBLE_ALPHA || !panel.is_drawable() {
-        return;
-    }
-    let r = tabbar_rect(panel);
-    let capsule = gsk::RoundedRect::from_rect(grect(r), (r.h / 2.0) as f32);
-    snapshot.push_opacity(alpha);
-    snapshot.push_rounded_clip(&capsule);
-    snapshot.append_color(&rgba(TABBAR_BACKGROUND), &grect(r));
-    snapshot.pop();
-    snapshot.append_border(
-        &capsule,
-        &[TABBAR_BORDER_WIDTH; 4],
-        &[rgba(TABBAR_BORDER); 4],
-    );
-    snapshot.pop();
 }

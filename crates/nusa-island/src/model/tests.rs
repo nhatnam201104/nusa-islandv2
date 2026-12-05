@@ -457,3 +457,53 @@ mod content {
         assert_eq!(m.collapsed_outline(), Outline::docked(dock));
     }
 }
+
+#[test]
+fn click_at_expands_collapsed_and_switches_only_enabled_tabs() {
+    let tabs = TabBar::new(&[View::Music]);
+    let m = Model::new().with_tabs(tabs);
+    let (same, out) = m.click_at(550.0, 16.0);
+    assert_eq!(same.mode(), Mode::Hidden);
+    assert!(out.is_empty());
+
+    let (m, _) = run(m, &[REVEAL]);
+    let (m, out) = m.click_at(550.0, 16.0);
+    assert_eq!(m.mode(), Mode::Expanded(View::Home));
+    assert_eq!(out, vec![state(true, "home")]);
+
+    let panel = Outline::expanded(View::Home);
+    let bar = tabs.rect(&panel);
+    let slots = tabs.slots(View::Home);
+    let slot_center = |idx: usize| (bar.x + slots[idx].rect.x + slots[idx].rect.w / 2.0, bar.y + bar.h / 2.0);
+
+    // Tab Lịch mờ -> không đổi màn.
+    let (cx, cy) = slot_center(2);
+    assert!(!m.is_clickable_at(cx, cy));
+    let (same, out) = m.click_at(cx, cy);
+    assert_eq!(same.mode(), Mode::Expanded(View::Home));
+    assert!(out.is_empty());
+
+    // Tab Nhạc có chủ -> đổi sang màn nhạc.
+    let (mx, my) = slot_center(1);
+    assert!(m.is_clickable_at(mx, my));
+    let (m, out) = m.click_at(mx, my);
+    assert_eq!(m.mode(), Mode::Expanded(View::Music));
+    assert_eq!(out, vec![state(true, "music")]);
+
+    // Ngoài thanh tab trong panel -> không đổi màn.
+    assert!(!m.is_clickable_at(550.0, 50.0));
+    let (same, out) = m.click_at(550.0, 50.0);
+    assert_eq!(same, m);
+    assert!(out.is_empty());
+}
+
+#[cfg(debug_assertions)]
+#[test]
+fn input_rects_grow_tab_bar_when_demo_tab_is_present() {
+    let tabs = TabBar::new(&[View::Demo]);
+    let (m, _) = run(Model::new().with_tabs(tabs), &[OPEN]);
+    let rects = m.input_rects();
+    assert_eq!(rects.len(), 2);
+    assert_eq!(rects[1], tabs.rect(&Outline::expanded(View::Home)));
+    assert!(rects[1].w > TABBAR_WIDTH);
+}

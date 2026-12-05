@@ -1,8 +1,8 @@
 //! Feature `demo` (nền chung Q5): dữ liệu giả để kiểm khung trong headless và Broadway khi chưa có
 //! dữ liệu thật. Chỉ biên dịch ở bản debug (`debug_assertions`), chỉ đăng ký khi `NUSA_DEMO=1`.
 //!
-//! Tạm mượn hai màn chưa có chủ (`calendar`, `tray`, chờ mốc 6+) để kiểm nội dung và cross-fade
-//! giữa hai cỡ khác nhau (nền chung T5).
+//! Cấp màn riêng `demo` (500 × 220) để kiểm nội dung, thanh tab và cross-fade mà vẫn giữ đủ
+//! 6 tab chưa làm của Q4 ở trạng thái mờ.
 
 pub mod protocol;
 mod view;
@@ -56,7 +56,7 @@ impl Feature for Demo {
 
     fn contributions(&self) -> Contributions {
         Contributions {
-            views: vec![View::Calendar, View::Tray],
+            views: vec![View::Demo],
             home_slots: Vec::new(),
             collapsed: true,
         }
@@ -132,9 +132,9 @@ mod tests {
     }
 
     #[test]
-    fn contributes_two_unowned_views_and_collapsed_content() {
+    fn contributes_demo_view_and_collapsed_content() {
         let c = Demo::default().contributions();
-        assert_eq!(c.views, [View::Calendar, View::Tray]);
+        assert_eq!(c.views, [View::Demo]);
         assert!(c.collapsed);
     }
 }

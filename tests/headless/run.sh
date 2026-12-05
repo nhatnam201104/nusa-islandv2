@@ -101,6 +101,7 @@ env -u DISPLAY -u WAYLAND_DISPLAY -u WAYLAND_SOCKET \
     XDG_DATA_HOME="$SANDBOX/data" \
     XDG_RUNTIME_DIR="$SANDBOX/runtime" \
     NUSA_TEST_OUT="$OUT" ${NUSA_WAYLAND_DEBUG:+WAYLAND_DEBUG=client} \
+    ${NUSA_DEMO:+NUSA_DEMO="$NUSA_DEMO"} \
     NUSA_TEST_CLIENT_PATH="$CLIENT" \
     dbus-run-session -- bash -c inner
 

@@ -79,10 +79,8 @@ mod tests {
     #[test]
     fn parses_show_with_a_known_view() {
         assert_eq!(
-            demo(r#"{"t":"demo.show","view":"calendar"}"#),
-            Ok(DemoIn::Show {
-                view: View::Calendar
-            })
+            demo(r#"{"t":"demo.show","view":"demo"}"#),
+            Ok(DemoIn::Show { view: View::Demo })
         );
     }
 

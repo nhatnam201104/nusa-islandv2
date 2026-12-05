@@ -17,6 +17,7 @@ use crate::layout::Layer;
 use crate::model::{Mode, Model};
 use crate::notch::{ContentHooks, LayerWidgets, NotchWindow, PointerHooks, StageHooks};
 use crate::protocol::{self, Inbound, Outbound};
+use crate::tabs::TabBar;
 
 const APP_ID: &str = "io.github.nhatnam201104.NusaIsland";
 /// Chuột rời panel mở rộng bao lâu thì thu gọn (spike, khớp video).
@@ -70,8 +71,15 @@ fn activate(app: &gtk::Application) {
         activity_timer: RefCell::new(None),
         snapshots,
     });
+    let host = Host::new(registry(), host_ports(&ctl));
+    let tabs = TabBar::new(&host.owned_views());
+    ctl.model.set(Model::new().with_tabs(tabs));
+    if ctl.host.set(host).is_err() {
+        unreachable!("host is set once in activate");
+    }
     let window = NotchWindow::new(
         app,
+        tabs,
         stage_hooks(&ctl),
         content_hooks(&ctl),
         pointer_hooks(&ctl),
@@ -79,13 +87,6 @@ fn activate(app: &gtk::Application) {
     window.present();
     if ctl.window.set(window).is_err() {
         unreachable!("window is set once in activate");
-    }
-    if ctl
-        .host
-        .set(Host::new(registry(), host_ports(&ctl)))
-        .is_err()
-    {
-        unreachable!("host is set once in activate");
     }
     // Tác vụ đọc stdin giữ Controller sống tới khi stdin đóng. Hook của cửa sổ chỉ giữ Weak
     // để không tạo vòng tham chiếu window → hook → controller → window.
@@ -129,9 +130,14 @@ fn content_hooks(ctl: &Rc<Controller>) -> ContentHooks {
 }
 
 fn pointer_hooks(ctl: &Rc<Controller>) -> PointerHooks {
-    let (click, enter, leave) = (Rc::downgrade(ctl), Rc::downgrade(ctl), Rc::downgrade(ctl));
+    let (click, enter, leave, motion) = (
+        Rc::downgrade(ctl),
+        Rc::downgrade(ctl),
+        Rc::downgrade(ctl),
+        Rc::downgrade(ctl),
+    );
     PointerHooks {
-        on_click: Box::new(move || with(&click, |c| c.dispatch(Model::click))),
+        on_click: Box::new(move |x, y| with(&click, |c| c.dispatch(|m| m.click_at(x, y)))),
         on_enter: Box::new(move || {
             with(&enter, |c| {
                 c.cancel_leave_timer();
@@ -143,6 +149,11 @@ fn pointer_hooks(ctl: &Rc<Controller>) -> PointerHooks {
                 c.dispatch(|m| m.pointer(false));
                 c.start_leave_timer(Rc::downgrade(c));
             })
+        }),
+        on_motion: Box::new(move |x, y| {
+            motion
+                .upgrade()
+                .is_some_and(|c| c.model.get().is_clickable_at(x, y))
         }),
     }
 }

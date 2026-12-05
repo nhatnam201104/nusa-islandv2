@@ -129,6 +129,11 @@ impl Host {
         self.slot_owners.get(&home_slot).copied()
     }
 
+    /// Danh sách các màn đã có chủ (để dựng thanh tab).
+    pub fn owned_views(&self) -> Vec<View> {
+        self.view_owners.keys().copied().collect()
+    }
+
     /// Feature có nội dung cho dạng thu gọn (và đang chạy).
     pub fn has_collapsed(&self, id: FeatureId) -> bool {
         self.slot(id)

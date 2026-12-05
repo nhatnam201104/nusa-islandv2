@@ -34,7 +34,7 @@ fn block(w: f64, h: f64, color: Rgb, is_round: bool) -> gtk::Widget {
     area.upcast()
 }
 
-/// Màn giả cỡ `view.size()`: bốn khối ở bốn góc, một khối giữa.
+/// Màn giả cỡ `view.size()`: bốn khối ở bốn góc, một khối giữa nằm trên vùng kính.
 pub fn panel(view: View) -> gtk::Widget {
     let size = view.size();
     let color = if view == View::Tray { MAGENTA } else { BLUE };
@@ -52,7 +52,7 @@ pub fn panel(view: View) -> gtk::Widget {
     fixed.put(
         &block(CENTER_W, CENTER_H, color, false),
         (size.width - CENTER_W) / 2.0,
-        (size.height - CENTER_H) / 2.0,
+        50.0,
     );
     fixed.upcast()
 }

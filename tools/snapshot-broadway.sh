@@ -51,15 +51,16 @@ demo_scenario() {
     send '{"t":"hello","proto":1,"monitor":{"w":1920,"h":1080,"scale":1.0}}' 0.5
     send '{"t":"demo.activity","on":true}' 0.3
     send '{"t":"reveal","on":true,"reason":"activity"}'
-    send '{"t":"demo.show","view":"calendar"}' 0.3
+    send '{"t":"demo.show","view":"demo"}' 0.3
     send '{"t":"open","reason":"click"}'
-    send '{"t":"demo.show","view":"tray"}'
+    send '{"t":"demo.show","view":"home"}'
+    send '{"t":"demo.show","view":"demo"}'
     send '{"t":"close","reason":"click"}'
     send '{"t":"dock","w":300,"h":32}'
     send '{"t":"dock"}'
     send '{"t":"demo.activity","on":false}'
     send '{"t":"demo.activity","on":true,"ms":600}' 1.2
-    send '{"t":"demo.show","view":"calendar"}' 0.1
+    send '{"t":"demo.show","view":"demo"}' 0.1
     send '{"t":"open","reason":"click"}' 1
     echo "--- rest $(date +%s.%N)" >&2
     sleep 8

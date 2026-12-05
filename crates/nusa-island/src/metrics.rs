@@ -40,10 +40,12 @@ pub enum View {
     PrompterVoice,
     Ai,
     Files,
+    #[cfg(debug_assertions)]
+    Demo,
 }
 
 impl View {
-    pub const ALL: [View; 11] = [
+    pub const ALL: &[View] = &[
         View::Home,
         View::Music,
         View::MusicOutput,
@@ -55,6 +57,8 @@ impl View {
         View::PrompterVoice,
         View::Ai,
         View::Files,
+        #[cfg(debug_assertions)]
+        View::Demo,
     ];
 
     /// Kích thước panel (khung 2,5 s; 4,5 s; 7,0 s; 10,0 s; 15,5 s; 17,4 s; 18,5 s của video).
@@ -68,13 +72,15 @@ impl View {
             View::Tray => (449.0, 122.0),
             View::Prompter | View::PrompterVoice => (571.0, 253.0),
             View::Ai | View::Files => (500.0, 180.0),
+            #[cfg(debug_assertions)]
+            View::Demo => (500.0, 220.0),
         };
         PanelSize { width, height }
     }
 
     /// Ngược của [`Self::as_str`].
     pub fn from_name(name: &str) -> Option<View> {
-        View::ALL.into_iter().find(|v| v.as_str() == name)
+        View::ALL.iter().copied().find(|v| v.as_str() == name)
     }
 
     /// Tên dùng trong tin `state` gửi extension.
@@ -91,6 +97,8 @@ impl View {
             View::PrompterVoice => "prompter-voice",
             View::Ai => "ai",
             View::Files => "files",
+            #[cfg(debug_assertions)]
+            View::Demo => "demo",
         }
     }
 }
@@ -138,7 +146,7 @@ mod tests {
 
     #[test]
     fn names_round_trip() {
-        for v in View::ALL {
+        for &v in View::ALL {
             assert_eq!(View::from_name(v.as_str()), Some(v));
         }
         assert_eq!(View::from_name("nope"), None);
@@ -146,7 +154,7 @@ mod tests {
 
     #[test]
     fn every_view_has_positive_size() {
-        for v in View::ALL {
+        for &v in View::ALL {
             let s = v.size();
             assert!(s.width > 0.0 && s.height > 0.0, "{v:?}");
         }
@@ -154,7 +162,7 @@ mod tests {
 
     #[test]
     fn collapsed_fits_inside_every_expanded_view() {
-        for v in View::ALL {
+        for &v in View::ALL {
             assert!(v.size().width >= COLLAPSED.width && v.size().height >= COLLAPSED.height);
         }
     }

@@ -9,6 +9,7 @@ use crate::layout::Layer;
 use crate::metrics::{TABBAR_GAP, TABBAR_HEIGHT, TABBAR_WIDTH, View};
 use crate::protocol::{DockSize, GlassRect, Inbound, LogLevel, Outbound, PROTO_VERSION};
 use crate::shape::{self, Outline, Rect};
+use crate::tabs::TabBar;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
@@ -43,6 +44,7 @@ pub struct Model {
     is_visible: bool,
     is_hovered: bool,
     last_view: View,
+    tabs: TabBar,
     activity: ActivityBoard,
     /// Lần cuối đã báo extension là có activity. So với cái này chứ không với bảng cũ, để hẹn giờ
     /// tới trễ (entry đã quá hạn trước khi `expire`) vẫn báo tắt đúng một lần.
@@ -63,9 +65,22 @@ impl Model {
             is_visible: true,
             is_hovered: false,
             last_view: View::Home,
+            tabs: TabBar::empty(),
             activity: ActivityBoard::new(),
             is_activity_reported: false,
         }
+    }
+
+    pub const fn with_tabs(self, tabs: TabBar) -> Self {
+        Self { tabs, ..self }
+    }
+
+    pub fn tabs(&self) -> TabBar {
+        self.tabs
+    }
+
+    pub fn last_view(&self) -> View {
+        self.last_view
     }
 
     pub fn mode(&self) -> Mode {
@@ -208,6 +223,34 @@ impl Model {
         }
     }
 
+    /// Click tại toạ độ surface `(x, y)`: dạng thu gọn thì mở rộng; đang mở rộng thì bấm tab
+    /// sáng để đổi màn (tab mờ hay ngoài thanh tab thì bỏ qua).
+    pub fn click_at(self, x: f64, y: f64) -> (Self, Vec<Outbound>) {
+        match self.mode {
+            Mode::Collapsed => self.with_mode(Mode::Expanded(self.last_view)),
+            Mode::Expanded(active) => {
+                let outline = self.target_outline();
+                match self.tabs.hit_test(&outline, active, x, y) {
+                    Some(view) => self.select(view),
+                    None => (self, Vec::new()),
+                }
+            }
+            Mode::Hidden => (self, Vec::new()),
+        }
+    }
+
+    /// Vùng tại `(x, y)` có bấm được không (dạng thu gọn hoặc một tab sáng).
+    pub fn is_clickable_at(&self, x: f64, y: f64) -> bool {
+        match self.mode {
+            Mode::Collapsed => true,
+            Mode::Expanded(active) => self
+                .tabs
+                .hit_test(&self.target_outline(), active, x, y)
+                .is_some(),
+            Mode::Hidden => false,
+        }
+    }
+
     /// Chuột rời panel mở rộng đủ lâu.
     pub fn collapse_after_leave(self) -> (Self, Vec<Outbound>) {
         self.close()
@@ -285,7 +328,7 @@ impl Model {
         }
         let mut rects = vec![target.bounds()];
         if self.is_tabbar_shown() {
-            rects.push(tabbar_rect(&target));
+            rects.push(self.tabs.rect(&target));
         }
         rects
     }

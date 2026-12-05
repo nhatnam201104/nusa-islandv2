@@ -326,6 +326,9 @@ fn owners_come_from_contributions() {
         Some(FeatureId::System)
     );
     assert_eq!(host.owner_of_slot(HomeSlot::Week), None);
+    let owned = host.owned_views();
+    assert_eq!(owned.len(), 2);
+    assert!(owned.contains(&View::Music) && owned.contains(&View::MusicOutput));
     let ids: Vec<_> = host.contributions().map(|(id, _)| id).collect();
     assert_eq!(ids, [FeatureId::Media, FeatureId::System]);
     assert!(rec.logs.borrow().is_empty());

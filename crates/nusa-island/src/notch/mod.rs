@@ -3,6 +3,7 @@
 mod content;
 mod paint;
 mod stage;
+mod tabbar;
 mod window;
 
 pub use content::{ContentHooks, LayerWidgets};

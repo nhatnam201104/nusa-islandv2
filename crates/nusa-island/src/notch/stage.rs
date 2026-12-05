@@ -10,14 +10,15 @@ use gtk::subclass::prelude::*;
 
 use crate::crossfade::CrossFade;
 use crate::layout::{self, Layer};
-use crate::metrics::{SURFACE_HEIGHT, SURFACE_WIDTH};
+use crate::metrics::{SURFACE_HEIGHT, SURFACE_WIDTH, View};
 use crate::model::GlassReport;
 use crate::motion::Tween;
 use crate::protocol::Outbound;
 use crate::shape::Outline;
+use crate::tabs::TabBar;
 
 use super::content::{ContentHooks, Layers};
-use super::paint;
+use super::{paint, tabbar};
 
 /// Frame clock tính bằng micro giây.
 const MICROS_PER_SECOND: f64 = 1_000_000.0;
@@ -37,6 +38,7 @@ pub struct Target {
     pub is_tabbar_shown: bool,
     pub layer: Option<Layer>,
     pub collapsed: Outline,
+    pub active_view: View,
 }
 
 #[derive(Clone, Copy)]
@@ -77,6 +79,8 @@ mod imp {
         pub(super) layers: RefCell<Layers>,
         /// Hình thu gọn hiện tại: nội dung thu gọn đặt theo nó.
         pub(super) collapsed: Cell<Option<Outline>>,
+        pub(super) tabs: Cell<TabBar>,
+        pub(super) active_view: Cell<Option<View>>,
     }
 
     #[glib::object_subclass]
@@ -105,7 +109,15 @@ mod imp {
             paint::draw_outline(snapshot, &outline);
             self.snapshot_content(snapshot, &anim, &outline);
             paint::draw_rim(snapshot, &outline);
-            paint::draw_tabbar(snapshot, &outline, anim.tab_alpha.value());
+            let active = self.active_view.get().unwrap_or(View::Home);
+            tabbar::draw(
+                snapshot,
+                self.obj().upcast_ref(),
+                &self.tabs.get(),
+                active,
+                &outline,
+                anim.tab_alpha.value(),
+            );
         }
     }
 
@@ -144,9 +156,10 @@ glib::wrapper! {
 }
 
 impl Stage {
-    pub fn new(hooks: StageHooks, content: ContentHooks) -> Self {
+    pub fn new(tabs: TabBar, hooks: StageHooks, content: ContentHooks) -> Self {
         let stage: Self = glib::Object::new();
         stage.set_size_request(SURFACE_WIDTH as i32, SURFACE_HEIGHT as i32);
+        stage.imp().tabs.set(tabs);
         stage.imp().hooks.replace(Some(hooks));
         stage.imp().content_hooks.replace(Some(Rc::new(content)));
         stage
@@ -159,6 +172,9 @@ impl Stage {
         self.ensure_built(target.layer);
         if imp.collapsed.replace(Some(target.collapsed)) != Some(target.collapsed) {
             self.queue_allocate();
+        }
+        if imp.active_view.replace(Some(target.active_view)) != Some(target.active_view) {
+            self.queue_draw();
         }
         let anim = imp.anim.get();
         let next = Anim {

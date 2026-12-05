@@ -10,6 +10,7 @@ use crate::layout::Layer;
 use crate::metrics::{SURFACE_HEIGHT, SURFACE_WIDTH};
 use crate::model::Model;
 use crate::shape::Rect;
+use crate::tabs::TabBar;
 
 use super::content::ContentHooks;
 use super::stage::{Stage, StageHooks, Target};
@@ -23,9 +24,10 @@ const CSS: &str = "window.nusa-notch { background: none; box-shadow: none; borde
 
 /// Thao tác chuột người dùng, do `app` xử lý qua `Model`.
 pub struct PointerHooks {
-    pub on_click: Box<dyn Fn()>,
+    pub on_click: Box<dyn Fn(f64, f64)>,
     pub on_enter: Box<dyn Fn()>,
     pub on_leave: Box<dyn Fn()>,
+    pub on_motion: Box<dyn Fn(f64, f64) -> bool>,
 }
 
 pub struct NotchWindow {
@@ -38,6 +40,7 @@ pub struct NotchWindow {
 impl NotchWindow {
     pub fn new(
         app: &gtk::Application,
+        tabs: TabBar,
         stage_hooks: StageHooks,
         content_hooks: ContentHooks,
         pointer: PointerHooks,
@@ -54,11 +57,11 @@ impl NotchWindow {
         window.add_css_class(CSS_CLASS);
         install_css(&window);
 
-        let stage = Stage::new(stage_hooks, content_hooks);
+        let stage = Stage::new(tabs, stage_hooks, content_hooks);
         window.set_child(Some(&stage));
         attach_pointer(&window, &stage, pointer);
 
-        let input_rects = Rc::new(RefCell::new(Model::new().input_rects()));
+        let input_rects = Rc::new(RefCell::new(Model::new().with_tabs(tabs).input_rects()));
         reapply_input_region_on_layout(&window, Rc::clone(&input_rects));
         Self {
             window,
@@ -82,6 +85,7 @@ impl NotchWindow {
             is_tabbar_shown: model.is_tabbar_shown(),
             layer,
             collapsed: model.collapsed_outline(),
+            active_view: model.last_view(),
         });
         if !model.is_visible() {
             self.stage.finish();
@@ -106,15 +110,24 @@ fn attach_pointer(window: &gtk::ApplicationWindow, stage: &Stage, hooks: Pointer
         on_click,
         on_enter,
         on_leave,
+        on_motion,
     } = hooks;
     let click = gtk::GestureClick::new();
     click.set_propagation_phase(gtk::PropagationPhase::Capture);
-    click.connect_pressed(move |_, _, _, _| on_click());
+    click.connect_pressed(move |_, _, x, y| on_click(x, y));
     stage.add_controller(click);
 
     let motion = gtk::EventControllerMotion::new();
+    let stage_motion = stage.clone();
+    let stage_leave = stage.clone();
     motion.connect_enter(move |_, _, _| on_enter());
-    motion.connect_leave(move |_| on_leave());
+    motion.connect_motion(move |_, x, y| {
+        stage_motion.set_cursor_from_name(on_motion(x, y).then_some("pointer"));
+    });
+    motion.connect_leave(move |_| {
+        stage_leave.set_cursor_from_name(None);
+        on_leave();
+    });
     window.add_controller(motion);
 }
 

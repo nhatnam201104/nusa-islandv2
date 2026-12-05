@@ -130,7 +130,7 @@ fn collapsed_to_capsule_morphs_without_jumps() {
 
 #[test]
 fn every_view_fits_the_surface_with_tab_bar() {
-    for view in View::ALL {
+    for &view in View::ALL {
         let o = Outline::expanded(view);
         let b = o.bounds();
         assert!(b.w <= SURFACE_WIDTH, "{view:?} too wide: {}", b.w);

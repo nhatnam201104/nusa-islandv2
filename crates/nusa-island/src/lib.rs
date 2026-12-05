@@ -11,3 +11,4 @@ pub mod motion;
 mod notch;
 pub mod protocol;
 pub mod shape;
+pub mod tabs;

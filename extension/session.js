@@ -29,6 +29,7 @@ export class NotchSession {
         this._config = config;
         this._log = log;
         this._lastGlass = null;
+        this._clientState = {expanded: false, view: 'hidden'};
         this._edgeBarrier = null;
         this._isAutohidePanel = false;
 
@@ -91,10 +92,11 @@ export class NotchSession {
         this._glass.setEnabled(isEnabled);
     }
 
-    /** Cho kịch bản headless: trạng thái ẩn/hiện, viên nang đang ghép, có rào riêng không. */
+    /** Cho kịch bản headless: trạng thái ẩn/hiện, màn đang mở, viên nang đang ghép, có rào riêng không. */
     get debugState() {
         return {
             reveal: this._reveal.state,
+            state: this._clientState,
             dock: this._dock.size,
             visible: this._visibility.visible,
             hasEdgeBarrier: this._edgeBarrier !== null,
@@ -153,6 +155,7 @@ export class NotchSession {
 
     // Tiến trình (re)start: nó không nhớ gì, gửi lại toàn bộ trạng thái.
     _onReady() {
+        this._clientState = {expanded: false, view: 'hidden'};
         const size = this._dock.size;
         if (size)
             this._client.send({t: 'dock', w: size.w, h: size.h});
@@ -169,6 +172,7 @@ export class NotchSession {
             break;
         case 'state':
             this._log.debug(`state expanded=${msg.expanded} view=${msg.view}`);
+            this._clientState = {expanded: msg.expanded === true, view: msg.view ?? 'hidden'};
             this._dock.setExpanded(msg.expanded === true);
             this._reveal.expanded(msg.expanded === true);
             break;
