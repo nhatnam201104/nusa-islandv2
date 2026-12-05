@@ -4,6 +4,7 @@ pub mod activity;
 pub mod app;
 pub mod crossfade;
 pub mod feature;
+pub mod layout;
 pub mod metrics;
 pub mod model;
 pub mod motion;

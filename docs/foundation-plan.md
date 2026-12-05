@@ -47,15 +47,17 @@ crates/nusa-island/src/
   protocol/mod.rs            parse_line: đọc `t`, tách tiền tố, chuyển cho core hoặc feature (T1)
   protocol/core.rs           tin Mốc 1, chuyển nguyên từ protocol.rs (T1)
   activity.rs                ActivityBoard: thuần, có test (T3)
+  crossfade.rs               CrossFade<K>: cross-fade thuần giữa hai lớp, có test (T5)
+  layout.rs                  Layer, vị trí lớp, hai vùng thu gọn, khung cắt khi đứng yên: thuần (T5)
   tabs.rs                    danh sách tab theo feature đã đăng ký, tab_for_view: thuần (T6)
   feature/mod.rs             FeatureId, trait Feature, danh sách đăng ký (T2)
   feature/host.rs            nối feature với Controller: tin vào/ra, activity, view (T2)
   feature/media/mod.rs       chỗ dành sẵn cho Mốc 2: rỗng, biên dịch được (T2)
   feature/system/mod.rs      chỗ dành sẵn cho Mốc 3 (T2)
   feature/clipboard/mod.rs   chỗ dành sẵn cho Mốc 4 (T2)
-  feature/demo/              chỉ bản debug + NUSA_DEMO=1 (T9)
-  notch/content.rs           chứa widget nội dung, cross-fade, cắt theo hình notch (T5)
-  notch/collapsed.rs         dạng thu gọn: vùng trái và vùng phải cho feature đang giữ activity (T5)
+  feature/demo/              chỉ bản debug + NUSA_DEMO=1 (bản tối thiểu ở T5, đủ ở T9)
+  notch/content.rs           widget của từng lớp: dựng lười, đặt chỗ, ẩn lớp ngoài cross-fade (T5)
+  notch/stage.rs             chứa widget nội dung, cắt theo hình notch, vẽ cross-fade (T5)
   notch/tabbar.rs            thanh tab có icon, bấm để chuyển màn (T6)
   notch/home.rs              màn home chia 5 ô có chủ (T7)
 extension/
@@ -84,7 +86,7 @@ Mỗi việc xong khi **lệnh kiểm** ở cột cuối chạy đạt. Mỗi vi
 | T2 ✅ | Khung feature Rust: `feature/mod.rs` (`FeatureId`, trait `Feature`, `registry()` trả đủ Media/System/Clipboard), `feature/host.rs` (nhận `Inbound` của feature → gọi đúng feature; gom tin ra; báo activity; gọi `set_visible` khi layer ẩn/hiện), 3 module dành sẵn là stub không làm gì. Hợp đồng ở §7 Ghi chú T2. `Controller` (`app.rs`) gọi host, không gọi thẳng feature nào | `cargo test`: test host với một feature giả trong test (nhận tin đúng feature, `set_visible(false)` tới mọi feature, feature lỗi không làm hỏng feature khác). `cargo clippy -- -D warnings` |
 | T3 ✅ | `activity.rs`: `ActivityBoard` thuần theo luật Q3. Nhận `now_ms` từ ngoài, không tự đọc đồng hồ. Trả `(board mới, thay đổi)`: có/không activity, ai đang giữ dạng thu gọn, hạn gần nhất cần hẹn giờ. `Model` chỉ gửi `Outbound::Activity` **khi đổi**. `Controller` hẹn **một** `timeout_add_local_once` tới hạn gần nhất, không có loại ngắn thì không có timer nào | `cargo test activity`, coverage ≥ 95%. Có test: ngắn đè dài rồi trả lại; dài mới đè ngắn đang còn hạn, tắt dài mới thì ngắn còn hạn hiện lại; hai loại dài, mới hơn thắng, tắt thì trả cái cũ; gửi lại `on` khi đang bật không đổi thứ tự; activity giữa ngăn xếp tắt thì người giữ không đổi; gỡ khi không có; hết hạn đúng ms; không gửi `activity` lặp |
 | T4 ✅ | Activity phía extension: `revealPolicy.js` thêm sự kiện `activity` và lý do `activity` (thêm `Activity` vào `RevealReason` bên Rust). Luật ở §7 Ghi chú T4. `session.js` chuyển tin `activity` vào `RevealController` (hiện đang bỏ qua ở nhánh `case 'activity'`) | `node --test tests/unit`: ≥ 8 test mới theo đúng các dòng luật ở Ghi chú T4, 13 test cũ không sửa |
-| T5 | Nội dung trong panel: `Stage` chứa widget con. `notch/content.rs`: mỗi màn một `gtk::Fixed` đúng kích thước `View::size()`, dựng lười ở lần mở đầu, toạ độ tính từ mép trái thân panel (như spike). Chuyển màn: màn cũ mờ đi `CONTENT_FADE_OUT_S`, màn mới mờ vào `CONTENT_FADE_IN_S`, bắt đầu khi màn cũ đi được nửa đường (`metrics.rs`). Nội dung bị cắt theo hình notch đang co giãn, không lòi ra ngoài. `notch/collapsed.rs`: hai vùng trái/phải cho feature giữ activity, đổi chủ thì cross-fade. Màn không hiện thì không có widget trong cây vẽ và feature nhận `set_active(false)` | `tools/snapshot-broadway.sh` với kịch bản demo: ảnh dừng ở từng màn đúng vị trí, ảnh giữa chuyển động không có nội dung ngoài viền. Đứng yên 8 s: 0 khung (đếm như Ghi chú T6 Mốc 1) |
+| T5 ✅ | Nội dung trong panel: `Stage` chứa widget con. `notch/content.rs`: mỗi màn một `gtk::Fixed` đúng kích thước `View::size()`, dựng lười ở lần mở đầu, toạ độ tính từ mép trái thân panel (như spike). Chuyển màn: màn cũ mờ đi `CONTENT_FADE_OUT_S`, màn mới mờ vào `CONTENT_FADE_IN_S`, bắt đầu khi màn cũ đi được nửa đường (`metrics.rs`). Nội dung bị cắt theo hình notch đang co giãn, không lòi ra ngoài. `notch/collapsed.rs`: hai vùng trái/phải cho feature giữ activity, đổi chủ thì cross-fade. Màn không hiện thì không có widget trong cây vẽ và feature nhận `set_active(false)` | `tools/snapshot-broadway.sh` với kịch bản demo: ảnh dừng ở từng màn đúng vị trí, ảnh giữa chuyển động không có nội dung ngoài viền. Đứng yên 8 s: 0 khung (đếm như Ghi chú T6 Mốc 1) |
 | T6 | Thanh tab: `tabs.rs` (thuần) giữ danh sách 7 tab cố định theo Q4, đánh dấu tab nào bấm được theo màn mà feature đã đăng ký cấp; `tab_for_view` (`music-output` thuộc tab `music`, như `tabbar.py` của spike). `notch/tabbar.rs` vẽ icon (icon và chữ tự chọn, không lấy của bản gốc), tab đang chọn là viên sáng có chữ, tab chưa có màn thì mờ. `Model::select(view)` là chuyển trạng thái mới, trả tin `state`. `tabbar_rect` và vùng nhận click tính theo bề rộng thật | `cargo test tabs model`: 7 tab đúng thứ tự, tab chưa có màn không bấm được. Headless: bấm tab demo → `state` đổi đúng `view`; bấm tab mờ → `state` không đổi; vùng click khớp thanh tab (242 px, thêm một bước khi có demo) |
 | T7 | Màn home chia ô: `notch/home.rs` dựng 1050 × 146 với 4 vạch chia ở x = 224, 483, 654, 825 (đo từ video, xem `views/home.py`). Năm ô có chủ cố định: `Media` (Mốc 2), `Timer` (6+), `Mixer` (Mốc 3), `Meters` (Mốc 3), `Week` (6+). API `set_slot(slot, widget)`. Ô chưa có chủ để trống, vạch chia vẫn vẽ (giữ bố cục video, không co giãn lại) | Broadway: demo điền đủ 5 ô bằng khối màu → ảnh khớp toạ độ ô ±1 px; demo điền 1 ô → 4 ô còn lại trống |
 | T8 | Khung feature extension: `extension/features/index.js` liệt kê sẵn 4 feature, mỗi feature một file stub theo hợp đồng ở §7 Ghi chú T8. `session.js` chuyển tin có tiền tố cho đúng feature, gọi `onClientReady()` khi tiến trình (re)start, `destroy()` theo thứ tự ngược lúc tạo. Lỗi trong một feature được bắt và ghi log, không làm hỏng feature khác hay session. Router tách ra hàm thuần để test bằng node | `node --test tests/unit` (router: đúng feature, tiền tố lạ → log, feature ném lỗi → các feature khác vẫn nhận tin). `tests/headless/run.sh`: bật/tắt 20 lần, 0 CRITICAL, không sót actor/signal/timer |
@@ -229,6 +231,36 @@ Trạng thái thêm `activity: false`. `shouldHideLater` thêm điều kiện `!
 
 Kết quả 2026-12-05: `extension/revealPolicy.js` thêm sự kiện `activity` và trường `activity`; `shouldHideLater` thêm `!state.activity`; `revealController.activity(on)`; `session.js` chuyển tin `activity` vào đó. 13 test mới ở `tests/unit/revealActivity.test.mjs` (mỗi dòng bảng trên ít nhất một test), 13 test cũ ở `revealPolicy.test.mjs` không sửa: 26/26 đạt. Phía Rust thêm `RevealReason::Activity` (thiếu nó thì Rust bỏ dòng `reveal` có lý do `activity` như tin lỗi và notch không bao giờ hiện), có test; `docs/protocol.md` cập nhật. Headless 38/38, 0 CRITICAL / JS ERROR / JS WARNING. Đường đầu-cuối (feature báo → notch hiện trong gnome-shell) kiểm ở T9.
 
+### Ghi chú T5: nội dung trong panel
+
+Khác kế hoạch ở ba chỗ, đều để giữ phần thuần tách khỏi GTK:
+
+- **Không có `notch/collapsed.rs`.** Hai vùng thu gọn là hàm thuần `layout::collapsed_regions` (hình vuông cạnh bằng chiều cao, sát hai mép thân; thân hẹp hơn hai lần chiều cao thì mỗi vùng một nửa). Đặt widget vào vùng nằm ở `notch/content.rs`.
+- **Màn và dạng thu gọn là cùng một thứ: `layout::Layer`** (`View(View)` hoặc `Collapsed(FeatureId)`). Một `CrossFade<Layer>` (`crossfade.rs`) lo cả đổi màn, mở/thu gọn lẫn đổi người giữ activity. `Model::content_layer(now, has_collapsed)` chọn lớp: ẩn thì không có; mở rộng thì màn đang mở; thu gọn thì người giữ activity nếu nó có nội dung thu gọn, không thì notch trống.
+- **Demo tối thiểu làm trước** (kế hoạch để ở T9) vì kiểm của T5 cần nội dung: `demo.activity {on, ms?}` (không có `ms` là loại dài) và `demo.show {view}` (`Ports::select`). Demo **mượn màn Calendar và Tray** thay vì có tab riêng. T9 cân nhắc lại: thêm tab `demo` và `demo.fill`, hoặc giữ cách mượn màn cho tới khi có tab thật.
+
+Cách làm:
+
+- `Stage` thành widget chứa: `size_allocate` đặt từng lớp đã dựng (`layout::layer_rect`; màn ở giữa mép trên đúng cỡ màn, dạng thu gọn theo **hình thu gọn** `Model::collapsed_outline()` chứ không theo hình đang co giãn, nên không phải cấp chỗ lại mỗi khung). `snapshot` vẽ: nền, nội dung, viền sáng, thanh tab. Viền sáng tách khỏi `draw_outline` thành `draw_rim` để nội dung không đè lên.
+- Cắt: đang co giãn thì `push_fill` theo đường viền (cả tai); đứng yên thì `push_rounded_clip` theo thân (`layout::rest_clip`). Lớp đang mờ đi vẽ trước, lớp đích đè lên, mỗi lớp một `push_opacity`.
+- Dựng lười qua `ContentHooks.build` (Controller → host → chủ màn hoặc người giữ activity), mỗi lớp một lần, kể cả khi trả `None` (màn home trước T7 trống). Hook gọi ngoài mọi `borrow` vì feature có thể gọi ngược `Ports::select` lúc dựng.
+- Lớp ngoài `CrossFade::members()` thì `set_child_visible(false)` (không vẽ, không nhận chuột). Vào/ra danh sách đó thì `ContentHooks.on_active` → `host.set_active(chủ, ViewTarget, on)`; lớp ra báo trước lớp vào (`layout::member_changes`). Layer ẩn (`visible off`) thì `finish()`: không còn lớp nào, mọi feature nhận `set_active(false)`.
+- Công cụ: `NUSA_SCENARIO=demo tools/snapshot-broadway.sh` chạy kịch bản demo; `NUSA_SNAPSHOT_FRAMES=1` chụp thêm từng khung đang chuyển động (`NNN-frame-<mode>.png`). Kịch bản mặc định (`core`) không đổi.
+
+Kết quả 2026-12-06:
+
+| Kiểm | Kết quả |
+|---|---|
+| Test Rust | 167 đạt (thêm 6 `layout`, 4 `model::content`, 10 `crossfade`, demo). Coverage `crossfade.rs` 100 %, `layout.rs` 100 %, `model.rs` 98 % |
+| `clippy -D warnings` debug và release | Sạch. Bản release không có chuỗi `demo.activity` |
+| Broadway demo, ảnh dừng | Thu gọn có activity: chấm cam trái, ô xanh lá phải; viên nang 300×32: hai phần theo hai đầu; calendar/tray: khối góc đúng chỗ, góc dưới bị bo cắt; tắt activity và hết hạn activity ngắn (600 ms): notch trống |
+| Broadway demo, 17 khung thu gọn → calendar | Phần thu gọn mờ đi trước, calendar hiện từ nửa đường, bị cắt theo hình đang lớn; không có gì ngoài viền. Khối ở góc trên chỉ lộ trong tai (vẫn trong hình) khi thân còn hẹp hơn màn |
+| Đứng yên 8 s (Broadway, mở calendar có nội dung) | 0 khung: sau ảnh dừng cuối không có khung nào |
+| Kịch bản `core` (Mốc 1) so với bản trước T5 | 6/6 ảnh giống từng pixel, stdout giống hệt |
+| Headless (`make test`) | Lượt 1: 37/38, trượt `glassCpuWithinOnePoint` (3,50 so với 2,33; CPU đo theo bậc thô 2,33 / 3 / 3,5, T5 không đụng extension và kính). Lượt 2: 38/38 (3,14 so với 3,52). `glassCpuAtRest` 0 khung trong 8 s ở lượt 1; lượt 2 có 1 khung ở khối không kính, ngoài ngưỡng của check |
+
+Chưa đo: CPU của cắt theo đường viền với nội dung thật trong gnome-shell (rủi ro ở §9). Headless chưa có nội dung (màn home trống, demo chưa chạy trong headless), nên đo khi T9 đưa demo vào headless và T11 đo A/B.
+
 ### Ghi chú T8: hợp đồng feature phía extension
 
 ```js
@@ -288,7 +320,7 @@ Mốc xong khi **tất cả** dòng dưới đúng:
 | Rủi ro | Giảm thiểu |
 |---|---|
 | Thêm widget GTK vào panel làm rớt khung khi mở/đóng, nhất là ở 144 Hz | Dựng lười, chỉ màn đang hiện nằm trong cây vẽ. T11 đo 20 chu kỳ mở/đóng có home đầy ô demo |
-| Cắt nội dung theo hình notch mỗi khung tốn CPU | Chỉ cắt khi đang chuyển động; đứng yên thì cắt bằng hình chữ nhật. Đo ở T5 |
+| Cắt nội dung theo hình notch mỗi khung tốn CPU | Chỉ cắt khi đang chuyển động; đứng yên thì cắt bằng hình chữ nhật (làm ở T5). Đo khi demo chạy trong headless (T9, T11), xem Ghi chú T5 |
 | OSD ở Mốc 3 cần dạng thu gọn rộng hơn 232 px | Ngoài phạm vi. `Outline::collapsed()` hiện cố định; Mốc 3 sửa lõi bằng nhánh riêng theo Ghi chú T10 |
 | Nội dung clipboard dài hơn `MAX_LINE_BYTES` (64 KiB) | Ngoài phạm vi. Mốc 4 chốt cắt ngắn hay chuyển qua file; không nâng giới hạn chung khi chưa có lý do |
 | Mốc 5 đổi `session-modes` làm mọi feature extension chạy cả lúc khoá máy | Luật `isLocked` ở Ghi chú T8 áp dụng từ bây giờ |

@@ -12,9 +12,10 @@ use gtk::prelude::*;
 use gtk::{gio, glib, graphene, gsk};
 
 use crate::feature::host::{Host, HostPorts};
-use crate::feature::registry;
+use crate::feature::{ViewTarget, registry};
+use crate::layout::Layer;
 use crate::model::{Mode, Model};
-use crate::notch::{NotchWindow, PointerHooks, StageHooks};
+use crate::notch::{ContentHooks, LayerWidgets, NotchWindow, PointerHooks, StageHooks};
 use crate::protocol::{self, Inbound, Outbound};
 
 const APP_ID: &str = "io.github.nhatnam201104.NusaIsland";
@@ -22,6 +23,9 @@ const APP_ID: &str = "io.github.nhatnam201104.NusaIsland";
 const COLLAPSE_AFTER_LEAVE: Duration = Duration::from_millis(400);
 /// Chỉ dùng khi phát triển: chụp cửa sổ ra PNG mỗi lần animation dừng hẳn.
 const SNAPSHOT_DIR_ENV: &str = "NUSA_SNAPSHOT_DIR";
+/// Cùng `NUSA_SNAPSHOT_DIR`: `1` thì chụp cả từng khung đang chuyển động (kiểm nội dung không lòi
+/// ra ngoài viền, và đếm khung lúc đứng yên).
+const SNAPSHOT_FRAMES_ENV: &str = "NUSA_SNAPSHOT_FRAMES";
 
 pub fn run() -> glib::ExitCode {
     let app = gtk::Application::builder()
@@ -48,12 +52,14 @@ struct Controller {
 struct Snapshots {
     dir: PathBuf,
     count: Cell<u32>,
+    has_frames: bool,
 }
 
 fn activate(app: &gtk::Application) {
     let snapshots = std::env::var_os(SNAPSHOT_DIR_ENV).map(|dir| Snapshots {
         dir: PathBuf::from(dir),
         count: Cell::new(0),
+        has_frames: std::env::var_os(SNAPSHOT_FRAMES_ENV).is_some_and(|v| v == "1"),
     });
     let ctl = Rc::new(Controller {
         app: app.clone(),
@@ -64,7 +70,12 @@ fn activate(app: &gtk::Application) {
         activity_timer: RefCell::new(None),
         snapshots,
     });
-    let window = NotchWindow::new(app, stage_hooks(&ctl), pointer_hooks(&ctl));
+    let window = NotchWindow::new(
+        app,
+        stage_hooks(&ctl),
+        content_hooks(&ctl),
+        pointer_hooks(&ctl),
+    );
     window.present();
     if ctl.window.set(window).is_err() {
         unreachable!("window is set once in activate");
@@ -82,10 +93,38 @@ fn activate(app: &gtk::Application) {
 }
 
 fn stage_hooks(ctl: &Rc<Controller>) -> StageHooks {
-    let (send, rest) = (Rc::downgrade(ctl), Rc::downgrade(ctl));
+    let (send, rest, frame) = (Rc::downgrade(ctl), Rc::downgrade(ctl), Rc::downgrade(ctl));
     StageHooks {
         on_send: Box::new(move |msg| with(&send, |c| c.send(&msg))),
         on_rest: Box::new(move || with(&rest, |c| c.snapshot_later())),
+        on_frame: Box::new(move || with(&frame, |c| c.snapshot_frame_later())),
+    }
+}
+
+/// Nội dung của notch do feature dựng, qua host. Màn không có chủ (home trước T7): trống.
+fn content_hooks(ctl: &Rc<Controller>) -> ContentHooks {
+    let (build, active) = (Rc::downgrade(ctl), Rc::downgrade(ctl));
+    ContentHooks {
+        build: Box::new(move |layer| {
+            let host = build.upgrade()?;
+            let host = host.host.get()?;
+            match layer {
+                Layer::View(view) => host.build_view(view).map(LayerWidgets::View),
+                Layer::Collapsed(id) => host.build_collapsed(id).map(LayerWidgets::Collapsed),
+            }
+        }),
+        on_active: Box::new(move |layer, on| {
+            with(&active, |c| {
+                c.with_host(|h| match layer {
+                    Layer::View(view) => {
+                        if let Some(owner) = h.owner_of_view(view) {
+                            h.set_active(owner, ViewTarget::View(view), on);
+                        }
+                    }
+                    Layer::Collapsed(id) => h.set_active(id, ViewTarget::Collapsed, on),
+                })
+            })
+        }),
     }
 }
 
@@ -151,8 +190,13 @@ impl Controller {
             self.send(msg);
         }
         if let Some(window) = self.window() {
-            window.apply(&model);
+            window.apply(&model, self.content_layer(&model));
         }
+    }
+
+    fn content_layer(&self, model: &Model) -> Option<Layer> {
+        let host = self.host.get();
+        model.content_layer(now_ms(), |id| host.is_some_and(|h| h.has_collapsed(id)))
     }
 
     fn with_host(&self, f: impl FnOnce(&Host)) {
@@ -247,15 +291,33 @@ impl Controller {
         glib::idle_add_local_once(move || with(&weak, |c| c.save_snapshot()));
     }
 
+    /// Chụp khung chuyển động này sau khi nó được vẽ (chỉ với `NUSA_SNAPSHOT_FRAMES=1`).
+    fn snapshot_frame_later(self: &Rc<Self>) {
+        if !self.snapshots.as_ref().is_some_and(|s| s.has_frames) {
+            return;
+        }
+        let weak = Rc::downgrade(self);
+        glib::idle_add_local_once(move || with(&weak, |c| c.save_snapshot_as(true)));
+    }
+
     fn save_snapshot(&self) {
+        self.save_snapshot_as(false);
+    }
+
+    fn save_snapshot_as(&self, is_frame: bool) {
         let (Some(shots), Some(window)) = (&self.snapshots, self.window()) else {
             return;
         };
         let n = shots.count.get() + 1;
         shots.count.set(n);
-        let path = shots
-            .dir
-            .join(format!("{n:03}-{}.png", self.model.get().mode().name()));
+        let mode = self.model.get().mode().name();
+        // Ảnh lúc dừng giữ tên cũ (`001-collapsed.png`) cho các kịch bản đã có.
+        let name = if is_frame {
+            format!("{n:03}-frame-{mode}.png")
+        } else {
+            format!("{n:03}-{mode}.png")
+        };
+        let path = shots.dir.join(name);
         match render_to_png(window.window(), &path) {
             Ok(()) => eprintln!("nusa-island: snapshot {}", path.display()),
             Err(e) => eprintln!("nusa-island: snapshot {} failed: {e}", path.display()),

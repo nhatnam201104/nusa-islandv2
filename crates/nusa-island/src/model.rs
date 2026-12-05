@@ -5,6 +5,7 @@
 
 use crate::activity::ActivityBoard;
 use crate::feature::{ActivityUpdate, FeatureId};
+use crate::layout::Layer;
 use crate::metrics::{TABBAR_GAP, TABBAR_HEIGHT, TABBAR_WIDTH, View};
 use crate::protocol::{DockSize, GlassRect, Inbound, LogLevel, Outbound, PROTO_VERSION};
 use crate::shape::{self, Outline, Rect};
@@ -242,11 +243,33 @@ impl Model {
     }
 
     pub fn target_outline(&self) -> Outline {
-        match (self.mode, self.dock) {
-            (Mode::Hidden, _) => Outline::hidden(),
-            (Mode::Collapsed, Some(size)) => Outline::docked(size),
-            (Mode::Collapsed, None) => Outline::collapsed(),
-            (Mode::Expanded(view), _) => Outline::expanded(view),
+        match self.mode {
+            Mode::Hidden => Outline::hidden(),
+            Mode::Collapsed => self.collapsed_outline(),
+            Mode::Expanded(view) => Outline::expanded(view),
+        }
+    }
+
+    /// Hình thu gọn (notch dính mép hoặc viên nang ghép thanh), bất kể đang ở chế độ nào. Nội dung
+    /// thu gọn đặt theo hình này để không nhảy theo panel đang mở ra.
+    pub fn collapsed_outline(&self) -> Outline {
+        self.dock.map_or(Outline::collapsed(), Outline::docked)
+    }
+
+    /// Lớp nội dung cần hiện (nền chung T5): màn đang mở, hoặc dạng thu gọn của feature đang giữ
+    /// activity nếu nó có nội dung (`has_collapsed`). Ẩn hoặc không ai giữ: notch trống.
+    pub fn content_layer(
+        &self,
+        now_ms: u64,
+        has_collapsed: impl Fn(FeatureId) -> bool,
+    ) -> Option<Layer> {
+        match self.mode {
+            Mode::Hidden => None,
+            Mode::Expanded(view) => Some(Layer::View(view)),
+            Mode::Collapsed => self
+                .activity_holder(now_ms)
+                .filter(|&id| has_collapsed(id))
+                .map(Layer::Collapsed),
         }
     }
 

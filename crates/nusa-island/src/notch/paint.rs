@@ -3,6 +3,7 @@
 use gtk::prelude::*;
 use gtk::{gdk, graphene, gsk};
 
+use crate::layout;
 use crate::model::tabbar_rect;
 use crate::shape::{self, Fill, Outline, Rect, Rgba, Segment};
 
@@ -62,6 +63,7 @@ fn path(segments: &[Segment]) -> gsk::Path {
     b.to_path()
 }
 
+/// Nền của notch. Viền sáng vẽ riêng ([`draw_rim`]), sau nội dung, để nội dung không đè lên.
 pub fn draw_outline(snapshot: &gtk::Snapshot, outline: &Outline) {
     if !outline.is_drawable() {
         return;
@@ -85,10 +87,35 @@ pub fn draw_outline(snapshot: &gtk::Snapshot, outline: &Outline) {
             snapshot.pop();
         }
     }
-    if let Some((rim, alpha)) = shape::rim(&o) {
+}
+
+pub fn draw_rim(snapshot: &gtk::Snapshot, outline: &Outline) {
+    if !outline.is_drawable() {
+        return;
+    }
+    if let Some((rim, alpha)) = shape::rim(&outline.clamped()) {
         let color = gdk::RGBA::new(1.0, 1.0, 1.0, alpha as f32);
         snapshot.append_stroke(&path(&rim), &gsk::Stroke::new(1.0), &color);
     }
+}
+
+/// Cắt nội dung theo hình notch: theo đường viền khi đang co giãn, chữ nhật bo góc của thân khi
+/// đã đứng yên (rẻ hơn, và nội dung không bao giờ nằm trong tai). Gọi `pop()` một lần sau đó.
+pub fn push_content_clip(snapshot: &gtk::Snapshot, outline: &Outline, is_resting: bool) {
+    let o = outline.clamped();
+    if !is_resting {
+        snapshot.push_fill(&path(&shape::outline_path(&o)), gsk::FillRule::Winding);
+        return;
+    }
+    let clip = layout::rest_clip(&o);
+    let corner = |r: f64| graphene::Size::new(r as f32, r as f32);
+    snapshot.push_rounded_clip(&gsk::RoundedRect::new(
+        grect(clip.rect),
+        corner(clip.top),
+        corner(clip.top),
+        corner(clip.bottom),
+        corner(clip.bottom),
+    ));
 }
 
 /// Thanh tab rỗng (Mốc 1 chưa có icon), bám theo đáy panel đang co giãn.

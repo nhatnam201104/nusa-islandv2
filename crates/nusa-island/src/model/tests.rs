@@ -399,3 +399,61 @@ mod activity {
         assert_eq!(out[1], ON_MSG);
     }
 }
+
+mod content {
+    use super::*;
+    use crate::feature::{ActivityKind, ActivityUpdate, FeatureId};
+    use crate::layout::Layer;
+
+    const LONG_ON: ActivityUpdate = ActivityUpdate {
+        on: true,
+        kind: ActivityKind::Long,
+    };
+    const REVEAL: Inbound = Inbound::Reveal {
+        on: true,
+        reason: RevealReason::Edge,
+    };
+
+    fn everyone(_: FeatureId) -> bool {
+        true
+    }
+
+    #[test]
+    fn hidden_shows_no_content_even_with_activity() {
+        let (m, _) = Model::new().activity(FeatureId::Media, LONG_ON, 0);
+        assert_eq!(m.content_layer(0, everyone), None);
+    }
+
+    #[test]
+    fn expanded_shows_its_view() {
+        let (m, _) = run(Model::new(), &[OPEN]);
+        assert_eq!(m.content_layer(0, everyone), Some(Layer::View(View::Home)));
+        let (m, _) = m.select(View::Tray);
+        assert_eq!(m.content_layer(0, everyone), Some(Layer::View(View::Tray)));
+    }
+
+    #[test]
+    fn collapsed_shows_the_activity_holder_when_it_has_content() {
+        let (m, _) = run(Model::new(), &[REVEAL]);
+        assert_eq!(
+            m.content_layer(0, everyone),
+            None,
+            "no activity: empty notch"
+        );
+        let (m, _) = m.activity(FeatureId::Media, LONG_ON, 0);
+        assert_eq!(
+            m.content_layer(0, everyone),
+            Some(Layer::Collapsed(FeatureId::Media))
+        );
+        assert_eq!(m.content_layer(0, |_| false), None);
+    }
+
+    #[test]
+    fn collapsed_outline_ignores_the_mode() {
+        let (m, _) = run(Model::new(), &[OPEN]);
+        assert_eq!(m.collapsed_outline(), Outline::collapsed());
+        let dock = DockSize { w: 300, h: 32 };
+        let (m, _) = run(m, &[Inbound::Dock(Some(dock))]);
+        assert_eq!(m.collapsed_outline(), Outline::docked(dock));
+    }
+}

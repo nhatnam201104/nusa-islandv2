@@ -6,11 +6,13 @@ use std::rc::Rc;
 use gtk::cairo;
 use gtk::prelude::*;
 
+use crate::layout::Layer;
 use crate::metrics::{SURFACE_HEIGHT, SURFACE_WIDTH};
 use crate::model::Model;
 use crate::shape::Rect;
 
-use super::stage::{Stage, StageHooks};
+use super::content::ContentHooks;
+use super::stage::{Stage, StageHooks, Target};
 
 const TITLE: &str = "nusa-island-notch";
 const CSS_CLASS: &str = "nusa-notch";
@@ -34,7 +36,12 @@ pub struct NotchWindow {
 }
 
 impl NotchWindow {
-    pub fn new(app: &gtk::Application, stage_hooks: StageHooks, pointer: PointerHooks) -> Self {
+    pub fn new(
+        app: &gtk::Application,
+        stage_hooks: StageHooks,
+        content_hooks: ContentHooks,
+        pointer: PointerHooks,
+    ) -> Self {
         let window = gtk::ApplicationWindow::builder()
             .application(app)
             .title(TITLE)
@@ -47,7 +54,7 @@ impl NotchWindow {
         window.add_css_class(CSS_CLASS);
         install_css(&window);
 
-        let stage = Stage::new(stage_hooks);
+        let stage = Stage::new(stage_hooks, content_hooks);
         window.set_child(Some(&stage));
         attach_pointer(&window, &stage, pointer);
 
@@ -68,10 +75,14 @@ impl NotchWindow {
         &self.window
     }
 
-    /// Đồng bộ hình vẽ và vùng click với trạng thái mới.
-    pub fn apply(&self, model: &Model) {
-        self.stage
-            .set_target(model.target_outline(), model.is_tabbar_shown());
+    /// Đồng bộ hình vẽ, nội dung (`layer`, từ `Model::content_layer`) và vùng click với trạng thái mới.
+    pub fn apply(&self, model: &Model, layer: Option<Layer>) {
+        self.stage.set_target(Target {
+            outline: model.target_outline(),
+            is_tabbar_shown: model.is_tabbar_shown(),
+            layer,
+            collapsed: model.collapsed_outline(),
+        });
         if !model.is_visible() {
             self.stage.finish();
         }

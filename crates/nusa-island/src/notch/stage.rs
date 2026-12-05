@@ -1,32 +1,49 @@
-//! Widget vẽ notch. Chạy tween theo frame clock, chỉ tick khi đang chuyển động (ngân sách nhàn rỗi).
+//! Widget vẽ notch và chứa nội dung của feature. Chạy tween theo frame clock, chỉ tick khi đang
+//! chuyển động (ngân sách nhàn rỗi). Nội dung cắt theo hình notch, đổi lớp bằng cross-fade (T5).
 
 use std::cell::{Cell, RefCell};
+use std::rc::Rc;
 
 use gtk::glib;
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 
+use crate::crossfade::CrossFade;
+use crate::layout::{self, Layer};
 use crate::metrics::{SURFACE_HEIGHT, SURFACE_WIDTH};
 use crate::model::GlassReport;
 use crate::motion::Tween;
 use crate::protocol::Outbound;
 use crate::shape::Outline;
 
+use super::content::{ContentHooks, Layers};
 use super::paint;
 
 /// Frame clock tính bằng micro giây.
 const MICROS_PER_SECOND: f64 = 1_000_000.0;
 
-/// Callback ra ngoài: tin `glass` cần gửi, và báo đã dừng hẳn (cho chế độ chụp ảnh debug).
+/// Callback ra ngoài: tin `glass` cần gửi; báo đã dừng hẳn và báo từng khung chuyển động (cho
+/// chế độ chụp ảnh debug).
 pub struct StageHooks {
     pub on_send: Box<dyn Fn(Outbound)>,
     pub on_rest: Box<dyn Fn()>,
+    pub on_frame: Box<dyn Fn()>,
+}
+
+/// Đích của stage, lấy từ `Model`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Target {
+    pub outline: Outline,
+    pub is_tabbar_shown: bool,
+    pub layer: Option<Layer>,
+    pub collapsed: Outline,
 }
 
 #[derive(Clone, Copy)]
 struct Anim {
     outline: Tween<Outline>,
     tab_alpha: Tween<f64>,
+    content: CrossFade<Layer>,
     glass: GlassReport,
 }
 
@@ -35,6 +52,7 @@ impl Default for Anim {
         Self {
             outline: Tween::settled(Outline::hidden()),
             tab_alpha: Tween::settled(0.0),
+            content: CrossFade::settled(None),
             glass: GlassReport::default(),
         }
     }
@@ -42,7 +60,7 @@ impl Default for Anim {
 
 impl Anim {
     fn is_resting(&self) -> bool {
-        self.outline.is_resting() && self.tab_alpha.is_resting()
+        self.outline.is_resting() && self.tab_alpha.is_resting() && self.content.is_resting()
     }
 }
 
@@ -55,6 +73,10 @@ mod imp {
         pub(super) tick: RefCell<Option<gtk::TickCallbackId>>,
         pub(super) last_frame_us: Cell<Option<i64>>,
         pub(super) hooks: RefCell<Option<StageHooks>>,
+        pub(super) content_hooks: RefCell<Option<Rc<ContentHooks>>>,
+        pub(super) layers: RefCell<Layers>,
+        /// Hình thu gọn hiện tại: nội dung thu gọn đặt theo nó.
+        pub(super) collapsed: Cell<Option<Outline>>,
     }
 
     #[glib::object_subclass]
@@ -64,15 +86,53 @@ mod imp {
         type ParentType = gtk::Widget;
     }
 
-    impl ObjectImpl for Stage {}
+    impl ObjectImpl for Stage {
+        fn dispose(&self) {
+            self.layers.borrow_mut().clear();
+        }
+    }
 
     impl WidgetImpl for Stage {
+        fn size_allocate(&self, _width: i32, _height: i32, _baseline: i32) {
+            let collapsed = self.collapsed.get().unwrap_or(Outline::collapsed());
+            self.layers.borrow().allocate(&collapsed);
+        }
+
         fn snapshot(&self, snapshot: &gtk::Snapshot) {
             let anim = self.anim.get();
             let outline = anim.outline.value();
             paint::draw_clear_surface(snapshot, SURFACE_WIDTH, SURFACE_HEIGHT);
             paint::draw_outline(snapshot, &outline);
+            self.snapshot_content(snapshot, &anim, &outline);
+            paint::draw_rim(snapshot, &outline);
             paint::draw_tabbar(snapshot, &outline, anim.tab_alpha.value());
+        }
+    }
+
+    impl Stage {
+        /// Lớp đang mờ đi vẽ trước, lớp đích đè lên.
+        fn snapshot_content(&self, snapshot: &gtk::Snapshot, anim: &Anim, outline: &Outline) {
+            let shown: Vec<(Layer, f64)> = anim
+                .content
+                .members()
+                .into_iter()
+                .rev()
+                .map(|layer| (layer, anim.content.opacity(layer)))
+                .filter(|&(_, alpha)| alpha > 0.0)
+                .collect();
+            if shown.is_empty() || !outline.is_drawable() {
+                return;
+            }
+            let layers = self.layers.borrow();
+            paint::push_content_clip(snapshot, outline, anim.outline.is_resting());
+            for (layer, alpha) in shown {
+                snapshot.push_opacity(alpha);
+                for w in layers.widgets(layer) {
+                    self.obj().snapshot_child(w, snapshot);
+                }
+                snapshot.pop();
+            }
+            snapshot.pop();
         }
     }
 }
@@ -84,24 +144,33 @@ glib::wrapper! {
 }
 
 impl Stage {
-    pub fn new(hooks: StageHooks) -> Self {
+    pub fn new(hooks: StageHooks, content: ContentHooks) -> Self {
         let stage: Self = glib::Object::new();
         stage.set_size_request(SURFACE_WIDTH as i32, SURFACE_HEIGHT as i32);
         stage.imp().hooks.replace(Some(hooks));
+        stage.imp().content_hooks.replace(Some(Rc::new(content)));
         stage
     }
 
-    /// Chạy tới hình đích mới. Cùng đích thì không làm gì.
-    pub fn set_target(&self, outline: Outline, is_tabbar_shown: bool) {
-        let anim = self.imp().anim.get();
+    /// Chạy tới hình đích và lớp nội dung mới. Cùng đích thì không làm gì. `collapsed` là hình thu
+    /// gọn hiện tại, nơi đặt nội dung thu gọn.
+    pub fn set_target(&self, target: Target) {
+        let imp = self.imp();
+        self.ensure_built(target.layer);
+        if imp.collapsed.replace(Some(target.collapsed)) != Some(target.collapsed) {
+            self.queue_allocate();
+        }
+        let anim = imp.anim.get();
         let next = Anim {
-            outline: anim.outline.retarget(outline),
+            outline: anim.outline.retarget(target.outline),
             tab_alpha: anim
                 .tab_alpha
-                .retarget(if is_tabbar_shown { 1.0 } else { 0.0 }),
+                .retarget(if target.is_tabbar_shown { 1.0 } else { 0.0 }),
+            content: anim.content.retarget(target.layer),
             ..anim
         };
-        self.imp().anim.set(next);
+        imp.anim.set(next);
+        self.sync_members(&anim.content.members());
         self.report_glass();
         if !next.is_resting() {
             self.start_ticking();
@@ -114,8 +183,10 @@ impl Stage {
         self.imp().anim.set(Anim {
             outline: Tween::settled(anim.outline.target()),
             tab_alpha: Tween::settled(anim.tab_alpha.target()),
+            content: anim.content.finish(),
             ..anim
         });
+        self.sync_members(&anim.content.members());
         self.stop_ticking();
         self.report_glass();
         self.queue_draw();
@@ -148,12 +219,17 @@ impl Stage {
         let next = Anim {
             outline: anim.outline.advance(dt),
             tab_alpha: anim.tab_alpha.advance(dt),
+            content: anim.content.advance(dt),
             ..anim
         };
         imp.anim.set(next);
+        self.sync_members(&anim.content.members());
         self.queue_draw();
         self.report_glass();
         if !next.is_resting() {
+            if let Some(hooks) = imp.hooks.borrow().as_ref() {
+                (hooks.on_frame)();
+            }
             return glib::ControlFlow::Continue;
         }
         // Trả Break thì GTK tự gỡ callback; chỉ quên id, không gọi remove() lần nữa.
@@ -163,6 +239,44 @@ impl Stage {
             (hooks.on_rest)();
         }
         glib::ControlFlow::Break
+    }
+
+    /// Dựng widget của lớp ở lần đầu nó được cần. Hook gọi ngoài mọi `borrow` vì feature có thể
+    /// gọi ngược vào Controller (ví dụ `Ports::select`) trong lúc dựng.
+    fn ensure_built(&self, layer: Option<Layer>) {
+        let imp = self.imp();
+        let Some(layer) = layer.filter(|&l| !imp.layers.borrow().is_built(l)) else {
+            return;
+        };
+        let Some(hooks) = imp.content_hooks.borrow().clone() else {
+            return;
+        };
+        let widgets = (hooks.build)(layer);
+        if imp.layers.borrow().is_built(layer) {
+            return;
+        }
+        imp.layers
+            .borrow_mut()
+            .insert(layer, widgets, self.upcast_ref());
+        self.queue_allocate();
+    }
+
+    /// Lớp vào/ra khỏi cross-fade: hiện/ẩn widget và báo feature (`set_active`).
+    fn sync_members(&self, before: &[Layer]) {
+        let imp = self.imp();
+        let after = imp.anim.get().content.members();
+        let changes = layout::member_changes(before, &after);
+        if changes.is_empty() {
+            return;
+        }
+        imp.layers.borrow().show_only(&after);
+        self.queue_draw();
+        let Some(hooks) = imp.content_hooks.borrow().clone() else {
+            return;
+        };
+        for (layer, on) in changes {
+            (hooks.on_active)(layer, on);
+        }
     }
 
     fn report_glass(&self) {
