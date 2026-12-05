@@ -6,6 +6,7 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 import {ClientProcess} from './clientProcess.js';
 import {EdgeBarrier} from './edgeBarrier.js';
+import {GlassLayer} from './glass.js';
 import {NotchLayer} from './notchLayer.js';
 import {PanelClock} from './panelClock.js';
 import {PanelDock} from './panelDock.js';
@@ -21,7 +22,7 @@ export class NotchSession {
      * @param {object} params
      * @param {string} params.clientPath binary đã kiểm là chạy được
      * @param {{pressureThreshold: number, pressureTimeoutMs: number, hideDelayMs: number,
-     *          cooldownMs: number}} params.config
+     *          cooldownMs: number, glass: boolean}} params.config
      * @param {object} params.log
      */
     constructor({clientPath, config, log}) {
@@ -32,11 +33,20 @@ export class NotchSession {
         this._isAutohidePanel = false;
 
         this._layer = new NotchLayer({log});
+        this._glass = new GlassLayer();
+        this._glass.setEnabled(config.glass);
+        this._layer.addUnderlay(this._glass.actor);
         this._client = new ClientProcess({
             path: clientPath,
             getMonitor: primaryMonitorInfo,
-            onWindow: (win, client) => this._layer.adopt(win, client),
-            onWindowGone: () => this._layer.forget(),
+            onWindow: (win, client) => {
+                this._layer.adopt(win, client);
+                this._glass.setWindowActor(win.get_compositor_private());
+            },
+            onWindowGone: () => {
+                this._glass.setWindowActor(null);
+                this._layer.forget();
+            },
             onMessage: msg => this._onMessage(msg),
             log,
         });
@@ -73,6 +83,14 @@ export class NotchSession {
         return this._lastGlass;
     }
 
+    get glassActor() {
+        return this._glass.actor;
+    }
+
+    setGlassEnabled(isEnabled) {
+        this._glass.setEnabled(isEnabled);
+    }
+
     /** Cho kịch bản headless: trạng thái ẩn/hiện, viên nang đang ghép, có rào riêng không. */
     get debugState() {
         return {
@@ -92,6 +110,7 @@ export class NotchSession {
         this._visibility.destroy();
         this._dock.destroy();
         this._clock.destroy();
+        this._glass.destroy();
         // Thứ tự bắt buộc: ẩn layer (unmap) trước khi kill tiến trình.
         this._layer.destroy();
         this._client.destroy();
@@ -160,6 +179,7 @@ export class NotchSession {
             this._lastGlass = isGlassRect(msg.rect) ? msg.rect : null;
             if (msg.rect !== null && this._lastGlass === null)
                 this._log.warn(`invalid glass rect ${JSON.stringify(msg.rect)}`);
+            this._glass.update(this._lastGlass);
             break;
         case 'activity':
             break;

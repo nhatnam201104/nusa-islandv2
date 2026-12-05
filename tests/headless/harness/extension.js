@@ -10,6 +10,7 @@ import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 import * as Config from 'resource:///org/gnome/shell/misc/config.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
+import {glassSteps} from './glassSteps.js';
 import {PlainClient} from './plainClient.js';
 import {VirtualPointer} from './pointer.js';
 import * as P from './probes.js';
@@ -43,10 +44,17 @@ export default class HarnessExtension extends Extension {
     }
 }
 
+function isInLayer(layer, win) {
+    const actor = win?.get_compositor_private();
+    return Boolean(layer && actor && layer.contains(actor));
+}
+
 class Run {
     constructor(outDir, harnessDir) {
         this._outDir = outDir;
         this._harnessDir = harnessDir;
+        this.outDir = outDir;
+        this.harnessDir = harnessDir;
         this._probes = [];
         this._checks = {};
         this._timings = {};
@@ -84,6 +92,7 @@ class Run {
         const steps = ready.session.isAutohidePanel ? autohideSteps : edgeSteps;
         this._timings.revealMode = ready.session.isAutohidePanel ? 'hidetopbar' : 'edge-barrier';
         await steps(this);
+        await glassSteps(this);
 
         await this._overviewAndFullscreen();
         await this._panelReadd();
@@ -235,7 +244,7 @@ class Run {
             skipTaskbar: win?.skip_taskbar ?? null,
             inTabList: win ? tabList.includes(win) : null,
             onAllWorkspaces: win?.is_on_all_workspaces() ?? null,
-            actorInLayer: Boolean(layer) && win?.get_compositor_private()?.get_parent() === layer,
+            actorInLayer: isInLayer(layer, win),
             layerAbovePanel: P.isLayerAbovePanel(),
             layerVisible: layer?.visible ?? null,
             layerTranslation: layer ? [layer.translation_x, layer.translation_y] : null,

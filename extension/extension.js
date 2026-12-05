@@ -1,5 +1,5 @@
 // Nusa Island: spawn tiến trình notch (Rust) và ghim cửa sổ của nó ở giữa mép trên màn hình chính.
-// Phần việc nằm ở `session.js`. Kính: T6.
+// Phần việc nằm ở `session.js`.
 
 import GLib from 'gi://GLib';
 
@@ -32,12 +32,20 @@ export default class NusaIslandExtension extends Extension {
                 pressureTimeoutMs: settings.get_int('pressure-timeout'),
                 hideDelayMs: settings.get_int('hide-delay'),
                 cooldownMs: settings.get_int('reveal-cooldown'),
+                glass: settings.get_boolean('glass'),
             },
             log,
         });
+        this._settings = settings;
+        this._glassChangedId = settings.connect('changed::glass',
+            () => this._session?.setGlassEnabled(settings.get_boolean('glass')));
     }
 
     disable() {
+        if (this._glassChangedId)
+            this._settings.disconnect(this._glassChangedId);
+        this._glassChangedId = 0;
+        this._settings = null;
         this._session?.destroy();
         this._session = null;
     }

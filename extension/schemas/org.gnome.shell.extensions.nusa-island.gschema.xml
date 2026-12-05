@@ -27,5 +27,10 @@
       <default>500</default>
       <summary>Ignore edge pressure this long after the notch hides (ms)</summary>
     </key>
+    <key name="glass" type="b">
+      <default>true</default>
+      <summary>Blur behind the bottom glass band of the expanded notch</summary>
+      <description>Off keeps the gradient drawn by the notch but skips the blur in the shell.</description>
+    </key>
   </schema>
 </schemalist>

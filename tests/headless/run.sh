@@ -18,7 +18,7 @@ readonly HARNESS_UUID="nusa-island-test@nhatnam201104.github.io"
 readonly SCHEMA_ID="org.gnome.shell.extensions.nusa-island"
 readonly OUT="$(realpath -m "${1:-$ROOT/out/headless}")"
 readonly REFRESH="${NUSA_REFRESH:-60}"
-readonly TIMEOUT_S="${NUSA_TIMEOUT:-180}"
+readonly TIMEOUT_S="${NUSA_TIMEOUT:-480}"
 readonly WAYLAND_NAME="nusa-test-$$"
 readonly EXTRA_UUIDS="${NUSA_EXTRA_UUIDS:-}"
 readonly DCONF_FILE="${NUSA_DCONF_FILE:-}"
@@ -115,7 +115,9 @@ if [[ ! -f "$OUT/report.json" ]]; then
     exit 1
 fi
 
-readonly BAD_LOG="$(grep -E 'CRITICAL|JS ERROR|JS WARNING' "$OUT/shell.log" || true)"
+# Bỏ phần log sau khi shell bắt đầu tắt: gnome-shell có lỗi dispose riêng lúc tắt (vd. PowerToggle),
+# không liên quan tới kịch bản.
+readonly BAD_LOG="$(sed '/Shutting down GNOME Shell/q' "$OUT/shell.log" | grep -E 'CRITICAL|JS ERROR|JS WARNING' || true)"
 readonly PASSED="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["passed"])' "$OUT/report.json")"
 python3 - "$OUT/report.json" <<'PY'
 import json, sys

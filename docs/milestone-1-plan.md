@@ -76,10 +76,30 @@ Mỗi việc xong khi **lệnh kiểm** ở cột cuối chạy đạt.
 | T3 ✅ | Cửa sổ trong suốt + `Stage` vẽ khung và thanh tab rỗng, input region theo hình đích (`gdk::Surface::set_input_region`), CSS ở mức trên `STYLE_PROVIDER_PRIORITY_USER`, bỏ class `background`. Logic trạng thái tách ra `model.rs` (thuần, có test): ẩn/thu gọn/mở rộng/viên nang, `glass` chỉ gửi khi đứng yên. Viên nang bo đủ 4 góc (`top_radius`, spike để vuông góc trên) | `tools/snapshot-broadway.sh`: chạy trên Broadway với theme người dùng, ảnh nền alpha = 0, chuỗi `state`/`glass` đúng. **Còn:** xem bằng mắt trong nested shell (vận tốc khi đổi đích giữa chừng) |
 | T4 ✅ | Extension: `clientProcess.js` (spawn `Meta.WaylandClient`, respawn có giới hạn, pipe JSON), `notchLayer.js` (layer trên `panelBox`, nhận actor ở `window-created`), teardown theo các bẫy trong README spike | Kịch bản headless: 0 CRITICAL, bật/tắt 20 lần không sót actor. `tests/headless/run.sh`, xem ghi chú T4 |
 | T5 ✅ | `visibility.js` (overview, fullscreen, khoá máy → gửi `visible`; **quyết định 10**: ẩn khi nhàn rỗi, hiện qua rào áp lực, bỏ qua khi giữ nút chuột/fullscreen/overview, thời gian chờ ẩn và cooldown; trả lời S14), `panelClock.js` (dời/trả `dateMenu`), `panelDock.js` (ghép thanh khi `hidetopbar` hiện, sửa lỗi spike: panel mở rộng phải dời theo thanh) | Kịch bản headless hai lượt: sạch và kèm `liquid-glass` + `hidetopbar`. Xem ghi chú T5 |
-| T6 | Kính: Rust chỉ gửi `glass` sau khi tween dừng, extension fade-in 120 ms, ẩn ngay khi bắt đầu animation | A/B 10 chu kỳ mở/đóng: CPU shell có kính ≤ không kính + 1 điểm |
+| T6 ✅ | Kính: Rust chỉ gửi `glass` sau khi tween dừng, extension fade-in 120 ms, ẩn ngay khi bắt đầu animation | A/B 10 chu kỳ mở/đóng: CPU shell có kính ≤ không kính + 1 điểm. Xem ghi chú T6 |
 | T7 | Bộ đo: `measure-live.py` (CPU/GPU/RSS), khung rớt bằng `sysprof-cli` hoặc đo `presented` của stage trong chế độ debug của extension, vòng 100 chu kỳ đo RSS | Ghi số vào `docs/perf-baseline.md`, mọi ngưỡng ở `decisions.md` đạt |
 | T8 | `Makefile`: `build`, `install`, `uninstall`, `backup`, `restore`, `test` (cargo + headless). `uninstall` trả đồng hồ, gỡ khỏi `enabled-extensions`, xoá binary/schema | Trên máy này: install → đăng nhập lại → uninstall → không còn file nào, `enabled-extensions` như trước |
 | T9 | Checklist phiên thật (bản sản phẩm), ảnh duyệt ở eDP-1 144 Hz và DP-2 60 Hz | Toàn bộ mục checklist được đánh dấu |
+
+### Ghi chú T6: kính
+
+`extension/glass.js` có 5 actor mang `Shell.BlurEffect` (BACKGROUND, radius 14): một mảnh thân và 4 dải xấp xỉ góc bo dưới. Chúng là con của layer notch, nằm dưới actor giữ cửa sổ (`NotchLayer.addUnderlay`), nên tự đi theo translation khi ghép thanh, tự ẩn cùng layer khi overview/fullscreen, và không bao giờ đè lên notch dù Mutter restack. Kính ẩn ngay khi nhận `null` (Rust gửi `null` ở lúc đổi đích, trước khung chuyển động đầu tiên) và hiện bằng fade-in 120 ms khi nhận dải. Khoá GSettings `glass` tắt/bật kính ngay, không cần bật lại extension.
+
+Hai điều đo được trong lúc làm:
+- **Bẫy 12 của spike là thật:** container có opacity < 255 bị Clutter vẽ qua FBO riêng (`AUTOMATIC_FOR_OPACITY`), khi đó BlurEffect BACKGROUND đọc FBO rỗng. Đã đặt `offscreen_redirect: 0` cho container và các mảnh, để opacity truyền xuống thành paint opacity.
+- **Mỗi lần đổi opacity là một lần blur lại** (~1,6 ms CPU shell). Fade bằng ease theo khung tốn 7 lần blur ở 60 Hz và 17 lần ở 144 Hz, đẩy A/B lên +0,98 điểm (sạch) và +1,23 điểm (có extension người dùng), vượt ngưỡng. Fade theo 3 bậc (opacity 1/3, 2/3, 1 ở 0, 60, 120 ms) thì luôn chỉ 3 lần, không phụ thuộc tần số quét.
+
+Kết quả 2026-12-05, 1920×1080@60. A/B gồm 10 chu kỳ mở/đóng mỗi block, thứ tự ABBA ABBA, lấy trung vị:
+
+| | Sạch | MacTahoe + 6 extension (có `blur-my-shell`, `liquid-glass`) |
+|---|---|---|
+| CPU shell khi mở/đóng: có kính / không kính | 3.61% / 2.92% (**+0.69**) | 5.8% / 5.11% (**+0.69**) |
+| Mở rồi giữ yên 8 s: số khung stage, CPU có/không kính | 0 khung, 0.12% / 0.12% | 0 khung, 0.12% / 0.25% |
+| Kính hiện lần đầu / đủ đục (tính từ lúc gửi `open`) | 395.8 / 516.5 ms | 391 / 512.6 ms |
+| Đóng: kính còn hiện sau khi gửi `close` | không lần nào | không lần nào |
+| Độ lệch chuẩn độ sáng sau dải kính (chữ đen trên nền trắng), có / không blur | 17.4 / 55.35 | 26.71 / 49.33 |
+
+Block đầu tiên có kính lần nào cũng cao hơn hẳn (5–6%), nhiều khả năng do biên dịch shader blur ở lần dùng đầu. Ngưỡng ở phiên thật 144 Hz đo ở T7.
 
 ### Ghi chú T5: ẩn/hiện, đồng hồ, ghép thanh
 

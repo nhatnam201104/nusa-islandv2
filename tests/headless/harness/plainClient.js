@@ -4,11 +4,11 @@ import Gio from 'gi://Gio';
 import Meta from 'gi://Meta';
 
 export class PlainClient {
-    constructor(scriptPath) {
+    constructor(scriptPath, args = []) {
         const launcher = new Gio.SubprocessLauncher({flags: Gio.SubprocessFlags.NONE});
         try {
             this._client = Meta.WaylandClient.new_subprocess(global.context, launcher,
-                ['python3', '-I', scriptPath]);
+                ['python3', '-I', scriptPath, ...args]);
         } finally {
             launcher.close();
         }

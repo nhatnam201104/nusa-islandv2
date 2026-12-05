@@ -1,8 +1,9 @@
-// Layer riêng nằm ngay trên panelBox trong uiGroup, chỉ chứa window actor của notch (S10).
+// Layer riêng nằm ngay trên panelBox trong uiGroup, chứa window actor của notch (S10).
 //
 // Vì sao layer riêng: Mutter hạ mọi window actor xuống đáy *actor cha của nó* mỗi lần restack.
-// Cha là layer chỉ có notch thì việc hạ đó vô hại. `make_above` không đủ vì panel nằm trên cả
-// window_group.
+// `make_above` không đủ vì panel nằm trên cả window_group. Window actor nằm trong `_holder` chỉ chứa
+// nó, nên việc hạ đó vô hại. Lớp nằm dưới notch (kính, T6) là con của layer, đặt dưới `_holder`:
+// đi theo translation (ghép thanh) và visible (overview/fullscreen) của layer mà không cần đồng bộ.
 
 import Clutter from 'gi://Clutter';
 import GLib from 'gi://GLib';
@@ -25,6 +26,8 @@ export class NotchLayer {
         this._isDestroyed = false;
 
         this.actor = new Clutter.Actor({name: LAYER_NAME});
+        this._holder = new Clutter.Actor({name: 'nusaNotchWindow'});
+        this.actor.add_child(this._holder);
         const {uiGroup, panelBox} = Main.layoutManager;
         uiGroup.insert_child_above(this.actor, panelBox);
         this._keepAbovePanel();
@@ -48,9 +51,14 @@ export class NotchLayer {
         if (actor.mapped)
             this._log.warn('adopting a mapped window actor (expect GLib-CRITICAL)');
         actor.get_parent()?.remove_child(actor);
-        this.actor.add_child(actor);
+        this._holder.add_child(actor);
         this._window = win;
         this._whenFirstFrame(actor, () => this._pin(win, client));
+    }
+
+    /** Đặt `actor` ngay dưới cửa sổ notch (vd. lớp kính). */
+    addUnderlay(actor) {
+        this.actor.insert_child_below(actor, this._holder);
     }
 
     /** Ẩn cả layer khi overview/fullscreen. Ẩn là unmap actor, an toàn với mọi bẫy của spike. */
@@ -82,7 +90,7 @@ export class NotchLayer {
         this.actor.hide();
         const windowActor = this._window?.get_compositor_private();
         this._window = null;
-        teardownLayer(this.actor, windowActor, this._log);
+        teardownLayer(this.actor, this._holder, windowActor, this._log);
     }
 
     _pin(win, client) {
@@ -150,28 +158,28 @@ export class NotchLayer {
     }
 }
 
-function teardownLayer(layer, windowActor, log) {
+function teardownLayer(layer, holder, windowActor, log) {
     const destroyLater = () => GLib.idle_add(GLib.PRIORITY_DEFAULT, () => {
         layer.destroy();
         return GLib.SOURCE_REMOVE;
     });
-    if (!windowActor || windowActor.get_parent() !== layer) {
+    if (!windowActor || windowActor.get_parent() !== holder) {
         destroyLater();
         return;
     }
     let fallbackId = 0;
-    const removedId = layer.connect('child-removed', (_layer, child) => {
+    const removedId = holder.connect('child-removed', (_holder, child) => {
         if (child !== windowActor)
             return;
-        layer.disconnect(removedId);
+        holder.disconnect(removedId);
         GLib.source_remove(fallbackId);
         destroyLater();
     });
     fallbackId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, TEARDOWN_FALLBACK_MS, () => {
         // Tiến trình không thoát kịp. Actor đã unmap (layer ẩn) nên trả về window_group là an toàn.
-        layer.disconnect(removedId);
+        holder.disconnect(removedId);
         log.warn('teardown fallback: returning window actor to window_group');
-        layer.remove_child(windowActor);
+        holder.remove_child(windowActor);
         global.window_group.add_child(windowActor);
         destroyLater();
         return GLib.SOURCE_REMOVE;
