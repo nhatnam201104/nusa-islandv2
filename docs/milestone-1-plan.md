@@ -2,6 +2,8 @@
 
 > Ngày lập: 2026-12-05. Đầu vào: `docs/decisions.md`, `spikes/notch-window/README.md` (cơ chế, bẫy, số đo phiên thật).
 > Spike là **mẫu hành vi**, không copy nguyên văn: code sản phẩm viết lại bằng Rust, extension viết lại gọn theo cấu trúc dưới đây.
+>
+> **Trạng thái: đóng tạm 2026-12-05** (chủ dự án chốt). Code của T0–T8 đã xong và chạy trên phiên thật. Các việc kiểm còn treo ghi ở [§9](#9-việc-còn-treo-khi-đóng-tạm), làm sau khi hoàn thành toàn bộ các mốc.
 
 ## 1. Mục tiêu (Goal)
 
@@ -70,16 +72,16 @@ Mỗi việc xong khi **lệnh kiểm** ở cột cuối chạy đạt.
 
 | # | Việc | Lệnh kiểm |
 |---|---|---|
-| T0 | Cài công cụ: `rustup component add llvm-tools-preview && cargo install cargo-llvm-cov` | `cargo llvm-cov --version` |
-| T1 | Workspace Rust + `protocol.rs` (test trước: parse mọi `t`, dòng lỗi, trường thiếu) | `cargo test -p nusa-island protocol` |
+| T0 ✅ | Cài công cụ: `rustup component add llvm-tools-preview && cargo install cargo-llvm-cov` | `cargo llvm-cov --version` |
+| T1 ✅ | Workspace Rust + `protocol.rs` (test trước: parse mọi `t`, dòng lỗi, trường thiếu) | `cargo test -p nusa-island protocol` |
 | T2 ✅ | `motion.rs` (thay spring của spike: ease-out đo từ video, xem dưới), `shape.rs` (đường viền notch + tai lõm, viên nang, gradient, dải kính), `metrics.rs`, test hình học và test bám đường cong video | `cargo test`, coverage ≥ 80% cho 3 module (đạt: metrics 100%, motion 98%, shape 100%) |
 | T3 ✅ | Cửa sổ trong suốt + `Stage` vẽ khung và thanh tab rỗng, input region theo hình đích (`gdk::Surface::set_input_region`), CSS ở mức trên `STYLE_PROVIDER_PRIORITY_USER`, bỏ class `background`. Logic trạng thái tách ra `model.rs` (thuần, có test): ẩn/thu gọn/mở rộng/viên nang, `glass` chỉ gửi khi đứng yên. Viên nang bo đủ 4 góc (`top_radius`, spike để vuông góc trên) | `tools/snapshot-broadway.sh`: chạy trên Broadway với theme người dùng, ảnh nền alpha = 0, chuỗi `state`/`glass` đúng. **Còn:** xem bằng mắt trong nested shell (vận tốc khi đổi đích giữa chừng) |
 | T4 ✅ | Extension: `clientProcess.js` (spawn `Meta.WaylandClient`, respawn có giới hạn, pipe JSON), `notchLayer.js` (layer trên `panelBox`, nhận actor ở `window-created`), teardown theo các bẫy trong README spike | Kịch bản headless: 0 CRITICAL, bật/tắt 20 lần không sót actor. `tests/headless/run.sh`, xem ghi chú T4 |
 | T5 ✅ | `visibility.js` (overview, fullscreen, khoá máy → gửi `visible`; **quyết định 10**: ẩn khi nhàn rỗi, hiện qua rào áp lực, bỏ qua khi giữ nút chuột/fullscreen/overview, thời gian chờ ẩn và cooldown; trả lời S14), `panelClock.js` (dời/trả `dateMenu`), `panelDock.js` (ghép thanh khi `hidetopbar` hiện, sửa lỗi spike: panel mở rộng phải dời theo thanh) | Kịch bản headless hai lượt: sạch và kèm `liquid-glass` + `hidetopbar`. Xem ghi chú T5 |
 | T6 ✅ | Kính: Rust chỉ gửi `glass` sau khi tween dừng, extension fade-in 120 ms, ẩn ngay khi bắt đầu animation | A/B 10 chu kỳ mở/đóng: CPU shell có kính ≤ không kính + 1 điểm. Xem ghi chú T6 |
-| T7 | Bộ đo: `measure-live.py` (CPU/GPU/RSS), khung rớt bằng `sysprof-cli` hoặc đo `presented` của stage trong chế độ debug của extension, vòng 100 chu kỳ đo RSS | Ghi số vào `docs/perf-baseline.md`, mọi ngưỡng ở `decisions.md` đạt |
-| T8 | `Makefile`: `build`, `install`, `uninstall`, `backup`, `restore`, `test` (cargo + headless). `uninstall` trả đồng hồ, gỡ khỏi `enabled-extensions`, xoá binary/schema | Trên máy này: install → đăng nhập lại → uninstall → không còn file nào, `enabled-extensions` như trước |
-| T9 | Checklist phiên thật (bản sản phẩm), ảnh duyệt ở eDP-1 144 Hz và DP-2 60 Hz | Toàn bộ mục checklist được đánh dấu |
+| T7 ⏸ | Bộ đo: `measure-live.py` (CPU/GPU/RSS), khung rớt bằng `sysprof-cli` hoặc đo `presented` của stage trong chế độ debug của extension, vòng 100 chu kỳ đo RSS | Ghi số vào `docs/perf-baseline.md`, mọi ngưỡng ở `decisions.md` đạt. **Treo:** bộ đo xong (`make perf`), lần đo đầu 5/8 đạt, đo lại sau, xem §9 |
+| T8 ⏸ | `Makefile`: `build`, `install`, `uninstall`, `backup`, `restore`, `test` (cargo + headless). `uninstall` trả đồng hồ, gỡ khỏi `enabled-extensions`, xoá binary/schema | Trên máy này: install → đăng nhập lại → uninstall → không còn file nào, `enabled-extensions` như trước. **Treo:** install và đăng nhập lại đã đạt, còn bước uninstall, xem §9 |
+| T9 ⏸ | Checklist phiên thật (bản sản phẩm), ảnh duyệt ở eDP-1 144 Hz và DP-2 60 Hz | Toàn bộ mục checklist được đánh dấu. **Treo:** chưa làm, xem §9 |
 
 ### Ghi chú T8: cài đặt
 
@@ -178,3 +180,16 @@ Hai lỗi chỉ lộ trong gnome-shell thật:
 ## 8. Còn chờ người dùng (từ checklist spike, cần thao tác tay)
 
 Đồng hồ ở góc phải và trở về giữa khi tắt; click mở/đóng; (sau T5) lướt chuột qua mép trên không làm notch hiện, kéo cửa sổ lên mép không làm notch hiện; click xuyên cạnh notch; overview; video fullscreen; Super+L; Alt-Tab/dock; `tiling-assistant`; `hidetopbar` gọi panel; thanh trượt xuống/lên; cắm/rút DP-2. Kết quả không chặn T0–T3 (phía Rust), nhưng chặn T4–T5 nếu có mục hỏng.
+
+## 9. Việc còn treo khi đóng tạm
+
+Mốc 1 đóng tạm ngày 2026-12-05 để chuyển sang các mốc sau. Các việc dưới đây **chưa xong**. Chủ dự án chốt làm sau khi hoàn thành toàn bộ các mốc. Khi làm xong việc nào thì đánh ✅ cho việc đó ở §6. Làm xong hết thì bỏ chữ "tạm" ở đầu file.
+
+| # | Việc treo | Đã có | Còn thiếu | Cần người dùng |
+|---|---|---|---|---|
+| 1 | **T7: đo lại hiệu năng** | Bộ đo `tools/perf/` + `make perf`, 19 unit test. Lần đo đầu: [`perf-baseline.md`](perf-baseline.md) | Đo lại `idle` và `frames` khi nền sạch (lần đầu bị Edge làm nhiễu). Giảm chi phí kính lúc animation ở 144 Hz xuống ≤ +1,0 điểm (đo được +4,54). 36 khung rớt phải về 0. Đo DP-2 60 Hz | Đóng Edge, VS Code và các app đang vẽ liên tục, để máy yên ~10 phút, không tắt máy |
+| 2 | **T8: kiểm gỡ cài trên máy thật** | `make install` + đăng nhập lại đã đạt (2026-12-05 19:09). `tests/install/run.sh` đạt trong sandbox | `make uninstall` trên phiên thật: không còn file nào, `enabled-extensions` như trước khi cài, rồi cài lại | Đồng ý gỡ notch tạm thời, đăng xuất/đăng nhập |
+| 3 | **T9: checklist phiên thật** | Kịch bản headless của T4/T5 đạt | Toàn bộ mục ở §8, và ảnh duyệt ở eDP-1 144 Hz và DP-2 60 Hz | Thao tác tay từng mục (chuột, Super+L, fullscreen, cắm/rút DP-2) |
+| 4 | **T3: xem bằng mắt** | Snapshot Broadway đạt | Xem trong nested shell: vận tốc khi đổi đích giữa chừng (mở rồi đóng ngay) | Xem và xác nhận |
+
+Rủi ro khi để treo: các mốc sau xây trên nền chưa kiểm đủ. Mục 1 là hàng rào hồi quy hiệu năng: nếu đo lại muộn, phải tách chi phí của Mốc 1 khỏi chi phí của các mốc sau, bằng cách A/B tắt từng feature.
