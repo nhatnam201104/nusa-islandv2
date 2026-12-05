@@ -233,9 +233,9 @@ async function tabbarAndFillSteps(run) {
         P.pickAt({dx: barLeft - 3, dy: y}) !== 'notch' &&
         P.pickAt({dx: barRight + 3, dy: y}) !== 'notch');
 
-    // Tab Nhạc đang mờ → bấm không đổi màn.
-    const musicX = barLeft + 5 + 73 + 26.5 / 2;
-    await run.pointer.click(P.screenPoint({dx: musicX, dy: y}));
+    // Tab Lịch (index 2) đang mờ → bấm không đổi màn.
+    const calendarX = barLeft + 5 + 73 + 26.5 + 26.5 / 2;
+    await run.pointer.click(P.screenPoint({dx: calendarX, dy: y}));
     await run.sleep(250);
     run.check('dimmedTabDoesNotSwitch', P.session().debugState.state.view === 'home');
 
@@ -316,8 +316,9 @@ export async function noDemoSteps(run) {
         P.pickAt({dx: barLeft - 3, dy: y}) !== 'notch' &&
         P.pickAt({dx: barRight + 3, dy: y}) !== 'notch');
 
-    const musicX = barLeft + 5 + 73 + 26.5 / 2;
-    await run.pointer.click(P.screenPoint({dx: musicX, dy: y}));
+    // Tab Lịch (index 2) đang mờ → bấm không đổi màn.
+    const calendarX = barLeft + 5 + 73 + 26.5 + 26.5 / 2;
+    await run.pointer.click(P.screenPoint({dx: calendarX, dy: y}));
     await run.sleep(250);
     run.check('dimmedTabDoesNotSwitch', P.session().debugState.state.view === 'home');
 

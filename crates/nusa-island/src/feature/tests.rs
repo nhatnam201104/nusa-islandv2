@@ -12,9 +12,15 @@ fn registry_has_every_feature_once_in_decision_2_order() {
 
 #[test]
 fn placeholder_features_contribute_nothing_yet() {
+    // Chỉ kiểm tra các feature placeholder chưa triển khai (Clipboard); Media và System do M2/M3 đảm nhiệm.
+    let mut checked = false;
     for f in registry() {
-        assert_eq!(f.contributions(), Contributions::default(), "{:?}", f.id());
+        if f.id() == FeatureId::Clipboard {
+            assert_eq!(f.contributions(), Contributions::default(), "{:?}", f.id());
+            checked = true;
+        }
     }
+    assert!(checked, "Clipboard phải có mặt trong registry()");
 }
 
 #[test]
@@ -66,12 +72,62 @@ fn placeholder_features_accept_every_lifecycle_call() {
         activity: Rc::new(|_| panic!("placeholder must not report activity")),
         select: Rc::new(|_| panic!("placeholder must not select")),
     };
+    // Chỉ chạy kiểm tra panic trên port đối với feature placeholder chưa triển khai (Clipboard).
+    let mut checked = false;
     for f in registry() {
-        f.start(ports.clone());
-        f.on_message(&FeatureIn::Test { to: f.id(), n: 0 });
-        f.set_visible(false);
-        f.set_active(ViewTarget::Collapsed, true);
-        f.set_active(ViewTarget::HomeSlot(HomeSlot::Media), false);
-        f.set_active(ViewTarget::View(View::Home), false);
+        if f.id() == FeatureId::Clipboard {
+            f.start(ports.clone());
+            f.on_message(&FeatureIn::Test { to: f.id(), n: 0 });
+            f.set_visible(false);
+            f.set_active(ViewTarget::Collapsed, true);
+            f.set_active(ViewTarget::HomeSlot(HomeSlot::Media), false);
+            f.set_active(ViewTarget::View(View::Home), false);
+            checked = true;
+        }
+    }
+    assert!(checked, "Clipboard phải có mặt trong registry()");
+}
+
+#[test]
+fn host_registers_all_features_without_conflicts_or_panics() {
+    use std::cell::RefCell;
+
+    use super::host::{Host, HostPorts};
+    use crate::protocol::LogLevel;
+
+    // Thu thập mọi log lỗi khi dựng Host từ registry() để đảm bảo không trùng id hoặc đè màn/ô home.
+    let errors: Rc<RefCell<Vec<String>>> = Rc::new(RefCell::new(Vec::new()));
+    let log_errors = Rc::clone(&errors);
+    let ports = HostPorts {
+        send: Rc::new(|_| {}),
+        log: Rc::new(move |level, msg| {
+            if level == LogLevel::Error {
+                log_errors.borrow_mut().push(msg);
+            }
+        }),
+        activity: Rc::new(|_, _| {}),
+        select: Rc::new(|_| {}),
+    };
+
+    let features = registry();
+    let expected: Vec<_> = features
+        .iter()
+        .map(|f| (f.id(), f.contributions()))
+        .collect();
+    let host = Host::new(features, ports);
+
+    assert!(
+        errors.borrow().is_empty(),
+        "Host::new không được ghi log lỗi khi đăng ký registry(): {:?}",
+        errors.borrow()
+    );
+    // Đảm bảo từng màn và ô home của mỗi feature đều thuộc đúng chủ sở hữu.
+    for (id, contrib) in expected {
+        for view in contrib.views {
+            assert_eq!(host.owner_of_view(view), Some(id));
+        }
+        for slot in contrib.home_slots {
+            assert_eq!(host.owner_of_slot(slot), Some(id));
+        }
     }
 }
