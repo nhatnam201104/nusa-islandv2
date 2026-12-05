@@ -20,7 +20,6 @@ pub struct Monitor {
     pub w: u32,
     pub h: u32,
     pub scale: f64,
-    pub refresh: f64,
 }
 
 /// Kích thước viên nang khi notch ghép vào top bar.
@@ -137,12 +136,6 @@ fn validate_monitor(m: Monitor) -> Result<Monitor, ProtocolError> {
         return Err(semantic(format!(
             "monitor scale must be > 0, got {}",
             m.scale
-        )));
-    }
-    if !is_positive(m.refresh) {
-        return Err(semantic(format!(
-            "monitor refresh must be > 0, got {}",
-            m.refresh
         )));
     }
     Ok(m)

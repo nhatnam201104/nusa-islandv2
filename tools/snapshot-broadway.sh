@@ -33,7 +33,7 @@ sleep 2
 
 send() { printf '%s\n' "$1"; sleep "${2:-0.8}"; }
 {
-    send '{"t":"hello","proto":1,"monitor":{"w":1920,"h":1080,"scale":1.0,"refresh":144.0}}' 0.5
+    send '{"t":"hello","proto":1,"monitor":{"w":1920,"h":1080,"scale":1.0}}' 0.5
     send '{"t":"reveal","on":true,"reason":"edge"}'
     send '{"t":"open","reason":"click"}'
     send '{"t":"close","reason":"click"}'

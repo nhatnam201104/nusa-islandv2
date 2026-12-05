@@ -15,9 +15,7 @@ fn parse_err(line: &str) -> ProtocolError {
 
 #[test]
 fn parses_hello_with_monitor() {
-    let msg = parse_ok(
-        r#"{"t":"hello","proto":1,"monitor":{"w":1920,"h":1080,"scale":1.0,"refresh":144.0}}"#,
-    );
+    let msg = parse_ok(r#"{"t":"hello","proto":1,"monitor":{"w":1920,"h":1080,"scale":1.0}}"#);
     assert_eq!(
         msg,
         Inbound::Hello {
@@ -25,8 +23,7 @@ fn parses_hello_with_monitor() {
             monitor: Monitor {
                 w: 1920,
                 h: 1080,
-                scale: 1.0,
-                refresh: 144.0
+                scale: 1.0
             },
         }
     );
@@ -192,9 +189,9 @@ fn rejects_zero_dock_size() {
 #[test]
 fn rejects_degenerate_monitor() {
     let bad = [
-        r#"{"t":"hello","proto":1,"monitor":{"w":0,"h":1080,"scale":1.0,"refresh":60.0}}"#,
-        r#"{"t":"hello","proto":1,"monitor":{"w":1920,"h":1080,"scale":0.0,"refresh":60.0}}"#,
-        r#"{"t":"hello","proto":1,"monitor":{"w":1920,"h":1080,"scale":1.0,"refresh":-1.0}}"#,
+        r#"{"t":"hello","proto":1,"monitor":{"w":0,"h":1080,"scale":1.0}}"#,
+        r#"{"t":"hello","proto":1,"monitor":{"w":1920,"h":1080,"scale":0.0}}"#,
+        r#"{"t":"hello","proto":1,"monitor":{"w":1920,"h":1080,"scale":-1.0}}"#,
     ];
     for line in bad {
         assert!(

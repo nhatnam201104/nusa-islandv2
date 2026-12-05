@@ -10,7 +10,6 @@ fn hello(proto: u32) -> Inbound {
             w: 1920,
             h: 1080,
             scale: 1.0,
-            refresh: 144.0,
         },
     }
 }
