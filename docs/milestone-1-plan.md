@@ -31,7 +31,7 @@ Mỗi dòng một object JSON, có trường `"t"` (type). Bên nhận bỏ qua 
 | `hello` | `proto: 1`, `monitor: {w,h,scale}` (không có tần số quét: Mutter 18 không cho JS đọc; Rust lấy từ `gdk::Monitor` nếu cần) | Gửi ngay sau spawn. Rust trả `ready` |
 | `open` / `close` / `toggle` | `reason: "hover"\|"click"\|"key"` | Lệnh mở/đóng |
 | `dock` | `w`, `h` hoặc `null` | Ghép vào thanh (viên nang) hoặc về dạng dính mép |
-| `visible` | `on: bool` | Layer bị ẩn (overview/fullscreen/khoá): Rust **dừng mọi animation/timer** |
+| `visible` | `on: bool` | Layer bị ẩn (overview/fullscreen): Rust về `hidden` ngay, **dừng mọi animation/timer**. Hiện lại thì vẫn ẩn, chờ `reveal` |
 | `reveal` | `on: bool`, `reason: "edge"\|"panel"\|"key"` | Extension quyết định hiện/ẩn dạng thu gọn theo quyết định 10 (rào áp lực, chuột rời 1 s). Rust chỉ vẽ, không tự đoán hover |
 
 **Rust → extension (stdout)**
@@ -41,6 +41,7 @@ Mỗi dòng một object JSON, có trường `"t"` (type). Bên nhận bỏ qua 
 | `ready` | `proto: 1`, `version` | Bắt tay xong |
 | `state` | `expanded: bool`, `view` | Đổi trạng thái (cho log và phép đo) |
 | `activity` | `on: bool` | Có/không có nhạc hoặc sự kiện cần hiện dạng thu gọn (từ Mốc 2) |
+| `hover` | `on: bool` | Con trỏ vào/rời vùng nhận click của notch. Chỉ gửi khi đổi; về `hidden` thì tự gửi `false`. Extension dùng để đếm giờ ẩn (quyết định 10d) |
 | `glass` | `rect: [x,y,w,h,r]` hoặc `null` | Chỉ gửi khi panel **đã đứng yên** (S12) |
 | `log` | `level`, `msg` | Log về journal của shell (stderr vẫn có) |
 
@@ -54,8 +55,10 @@ crates/nusa-island/           binary GTK (gtk4 0.11 feature gnome_50, libadwaita
   src/{metrics,motion,shape}.rs   số đo, chuyển động, hình dạng: thuần dữ liệu, không GTK (T2)
   src/notch/{window,stage,region}.rs   phần GTK (T3)
 extension/                    nusa-island@nhatnam201104.github.io
-  metadata.json  extension.js  clientProcess.js  notchLayer.js  visibility.js
+  metadata.json  extension.js  session.js  clientProcess.js  notchLayer.js  visibility.js
+  revealPolicy.js (luật thuần, test bằng node)  revealController.js  edgeBarrier.js
   panelClock.js  panelDock.js  glass.js  schemas/
+tests/unit/                   node --test cho phần JS thuần (revealPolicy)
 tools/measure-live.py         (chuyển từ spike) + tools/frame-report.js (xem T7)
 tests/headless/               kịch bản gnome-shell --headless (chuyển từ spike scenario.js)
 Makefile
@@ -72,11 +75,35 @@ Mỗi việc xong khi **lệnh kiểm** ở cột cuối chạy đạt.
 | T2 ✅ | `motion.rs` (thay spring của spike: ease-out đo từ video, xem dưới), `shape.rs` (đường viền notch + tai lõm, viên nang, gradient, dải kính), `metrics.rs`, test hình học và test bám đường cong video | `cargo test`, coverage ≥ 80% cho 3 module (đạt: metrics 100%, motion 98%, shape 100%) |
 | T3 ✅ | Cửa sổ trong suốt + `Stage` vẽ khung và thanh tab rỗng, input region theo hình đích (`gdk::Surface::set_input_region`), CSS ở mức trên `STYLE_PROVIDER_PRIORITY_USER`, bỏ class `background`. Logic trạng thái tách ra `model.rs` (thuần, có test): ẩn/thu gọn/mở rộng/viên nang, `glass` chỉ gửi khi đứng yên. Viên nang bo đủ 4 góc (`top_radius`, spike để vuông góc trên) | `tools/snapshot-broadway.sh`: chạy trên Broadway với theme người dùng, ảnh nền alpha = 0, chuỗi `state`/`glass` đúng. **Còn:** xem bằng mắt trong nested shell (vận tốc khi đổi đích giữa chừng) |
 | T4 ✅ | Extension: `clientProcess.js` (spawn `Meta.WaylandClient`, respawn có giới hạn, pipe JSON), `notchLayer.js` (layer trên `panelBox`, nhận actor ở `window-created`), teardown theo các bẫy trong README spike | Kịch bản headless: 0 CRITICAL, bật/tắt 20 lần không sót actor. `tests/headless/run.sh`, xem ghi chú T4 |
-| T5 | `visibility.js` (overview, fullscreen, khoá máy → gửi `visible`; **quyết định 10**: ẩn khi nhàn rỗi, hiện qua rào áp lực, bỏ qua khi giữ nút chuột/fullscreen/overview, thời gian chờ ẩn và cooldown; trả lời S14), `panelClock.js` (dời/trả `dateMenu`), `panelDock.js` (ghép thanh khi `hidetopbar` hiện, sửa lỗi spike: panel mở rộng phải dời theo thanh) | Kịch bản headless hai lượt: sạch và kèm `liquid-glass` + `hidetopbar` |
+| T5 ✅ | `visibility.js` (overview, fullscreen, khoá máy → gửi `visible`; **quyết định 10**: ẩn khi nhàn rỗi, hiện qua rào áp lực, bỏ qua khi giữ nút chuột/fullscreen/overview, thời gian chờ ẩn và cooldown; trả lời S14), `panelClock.js` (dời/trả `dateMenu`), `panelDock.js` (ghép thanh khi `hidetopbar` hiện, sửa lỗi spike: panel mở rộng phải dời theo thanh) | Kịch bản headless hai lượt: sạch và kèm `liquid-glass` + `hidetopbar`. Xem ghi chú T5 |
 | T6 | Kính: Rust chỉ gửi `glass` sau khi tween dừng, extension fade-in 120 ms, ẩn ngay khi bắt đầu animation | A/B 10 chu kỳ mở/đóng: CPU shell có kính ≤ không kính + 1 điểm |
 | T7 | Bộ đo: `measure-live.py` (CPU/GPU/RSS), khung rớt bằng `sysprof-cli` hoặc đo `presented` của stage trong chế độ debug của extension, vòng 100 chu kỳ đo RSS | Ghi số vào `docs/perf-baseline.md`, mọi ngưỡng ở `decisions.md` đạt |
 | T8 | `Makefile`: `build`, `install`, `uninstall`, `backup`, `restore`, `test` (cargo + headless). `uninstall` trả đồng hồ, gỡ khỏi `enabled-extensions`, xoá binary/schema | Trên máy này: install → đăng nhập lại → uninstall → không còn file nào, `enabled-extensions` như trước |
 | T9 | Checklist phiên thật (bản sản phẩm), ảnh duyệt ở eDP-1 144 Hz và DP-2 60 Hz | Toàn bộ mục checklist được đánh dấu |
+
+### Ghi chú T5: ẩn/hiện, đồng hồ, ghép thanh
+
+Luật của quyết định 10 nằm trong `extension/revealPolicy.js`: một reducer thuần, nhận sự kiện (`edge`, `panel`, `hover`, `expanded`, `hideTimeout`, `visible`, `clientRestarted`) và trả về trạng thái mới cùng các action (`reveal`, bật/tắt timer ẩn). Có 13 test chạy bằng `node --test tests/unit`. `revealController.js` nối reducer đó với timer GLib và tiến trình notch. Timer chỉ tồn tại khi notch đang hiện. Các ngưỡng là khoá GSettings: `pressure-threshold` 100 px, `pressure-timeout` 1000 ms, `hide-delay` 1000 ms, `reveal-cooldown` 500 ms.
+
+- **Không có hidetopbar:** `edgeBarrier.js` dựng một `Layout.PressureBarrier` rộng 232 px ở giữa mép trên, `ActionMode.NORMAL`, bỏ qua khi đang giữ nút chuột. Notch hiện lên ở dạng viên nang ghép giữa thanh, vì thanh luôn hiện.
+- **Có hidetopbar:** không dựng rào riêng. Thanh trượt xuống quá nửa là tín hiệu hiện (`reason: panel`). Thanh thu lên thì notch ẩn theo, trừ khi con trỏ đang ở trên notch hoặc notch đang mở rộng. Khi đó notch tách khỏi thanh, bám mép trên, và khi chuột rời đi thì quay về luật đếm giờ ẩn.
+- **Sửa lỗi spike:** khi notch mở rộng thì bỏ translation của layer, nên panel mở rộng luôn bám mép trên ở giữa màn hình. Thu gọn xong thì translation trở về đúng chỗ ghép hiện tại.
+- **Overview/fullscreen:** layer ẩn, Rust nhận `visible false` và về `hidden` ngay, kể cả khi đang mở rộng. Khoá máy không cần xử lý riêng, vì `session-modes: ["user"]` khiến gnome-shell tắt extension khi khoá.
+
+**S14 (đã trả lời):** hai rào chồng nhau ở mép trên đều nhận `hit`. Rào thử đặt đúng chỗ của rào riêng vẫn trigger, trong khi thanh của hidetopbar cũng trượt xuống. Vì vậy khi có hidetopbar mà vẫn dựng rào riêng, một lần đẩy sẽ kích hoạt cả hai. Proj dùng tín hiệu thanh trượt xuống của hidetopbar thay cho rào riêng, như quyết định 10a.
+
+**Bẫy mới:** `Meta.BarrierEvent.grabbed` luôn là `true` trên Mutter 18 (backend native), kể cả khi không giữ nút nào. Lọc theo trường này sẽ chặn mọi lần đẩy, nên phải lọc theo nút chuột qua `global.get_pointer()`.
+
+Kết quả 2026-12-05 (20 vòng tắt/bật mỗi lượt, 0 CRITICAL / JS ERROR / JS WARNING):
+
+| | Sạch (31 check) | MacTahoe + 6 extension, có `liquid-glass` + `hidetopbar` (26 check) |
+|---|---|---|
+| Hiện | rào riêng, 6.2 ms sau khi đẩy xong | thanh trượt xuống, notch ghép sau 5.4 ms |
+| Chuột rời → ẩn | 1010.2 ms (hide-delay 1000) | thanh thu lên → ẩn sau 74.9 ms |
+| Đẩy lại trong cooldown, đẩy khi giữ nút chuột | không hiện | (không áp dụng) |
+| Click mở rộng → chuột rời → thu gọn rồi ẩn | 1409.8 ms | 1411.3 ms. Panel mở rộng giữ nguyên khi thanh thu lên |
+| Lệch khi ghép (translation) | [0, 0] | [0, 3] (lề trên của liquid-glass), mở rộng thì về [0, 0] |
+| Bật → cửa sổ ghim (trung vị) | 193.1 ms | 241.4 ms |
 
 ### Ghi chú T4: kịch bản headless
 

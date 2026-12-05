@@ -53,6 +53,12 @@ export class NotchLayer {
         this._whenFirstFrame(actor, () => this._pin(win, client));
     }
 
+    /** Ẩn cả layer khi overview/fullscreen. Ẩn là unmap actor, an toàn với mọi bẫy của spike. */
+    setShown(isShown) {
+        if (!this._isDestroyed)
+            this.actor.visible = isShown;
+    }
+
     /** Tiến trình đã chết: Mutter sẽ tự gỡ và destroy actor. */
     forget() {
         this._stopFrameWatch();

@@ -3,8 +3,29 @@
   <schema id="org.gnome.shell.extensions.nusa-island" path="/org/gnome/shell/extensions/nusa-island/">
     <key name="client-path" type="s">
       <default>''</default>
-      <summary>Path of the notch process</summary>
-      <description>Absolute path of the Rust notch binary. Empty means ~/.local/libexec/nusa-island/nusa-island (decision P3). Point it at target/debug/nusa-island while developing.</description>
+      <summary>Path to the nusa-island binary</summary>
+      <description>Absolute path. Empty means ~/.local/libexec/nusa-island/nusa-island.</description>
+    </key>
+    <key name="pressure-threshold" type="i">
+      <range min="10" max="1000"/>
+      <default>100</default>
+      <summary>Edge pressure to reveal the notch (px)</summary>
+      <description>How far the pointer must push into the top edge, within pressure-timeout, to reveal the collapsed notch. Unused while hidetopbar is active: its own barrier reveals the panel and the notch docks into it.</description>
+    </key>
+    <key name="pressure-timeout" type="i">
+      <range min="100" max="5000"/>
+      <default>1000</default>
+      <summary>Window for accumulating edge pressure (ms)</summary>
+    </key>
+    <key name="hide-delay" type="i">
+      <range min="100" max="10000"/>
+      <default>1000</default>
+      <summary>Hide the collapsed notch this long after the pointer leaves it (ms)</summary>
+    </key>
+    <key name="reveal-cooldown" type="i">
+      <range min="0" max="5000"/>
+      <default>500</default>
+      <summary>Ignore edge pressure this long after the notch hides (ms)</summary>
     </key>
   </schema>
 </schemalist>

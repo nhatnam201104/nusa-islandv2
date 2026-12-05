@@ -1,0 +1,186 @@
+// Một phiên notch: tiến trình Rust + layer ghim + đồng hồ + ghép thanh + ẩn/hiện (Mốc 1, T4–T5).
+// Mọi thành phần được tạo trong constructor và gỡ theo thứ tự ngược lại trong destroy().
+
+import {ExtensionState} from 'resource:///org/gnome/shell/misc/extensionUtils.js';
+import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+
+import {ClientProcess} from './clientProcess.js';
+import {EdgeBarrier} from './edgeBarrier.js';
+import {NotchLayer} from './notchLayer.js';
+import {PanelClock} from './panelClock.js';
+import {PanelDock} from './panelDock.js';
+import {RevealController} from './revealController.js';
+import {Visibility} from './visibility.js';
+
+const HIDETOPBAR_UUID = 'hidetopbar@mathieu.bidon.ca';
+// Bằng bề ngang notch thu gọn (COLLAPSED trong crates/nusa-island/src/metrics.rs).
+const EDGE_BARRIER_WIDTH = 232;
+
+export class NotchSession {
+    /**
+     * @param {object} params
+     * @param {string} params.clientPath binary đã kiểm là chạy được
+     * @param {{pressureThreshold: number, pressureTimeoutMs: number, hideDelayMs: number,
+     *          cooldownMs: number}} params.config
+     * @param {object} params.log
+     */
+    constructor({clientPath, config, log}) {
+        this._config = config;
+        this._log = log;
+        this._lastGlass = null;
+        this._edgeBarrier = null;
+        this._isAutohidePanel = false;
+
+        this._layer = new NotchLayer({log});
+        this._client = new ClientProcess({
+            path: clientPath,
+            getMonitor: primaryMonitorInfo,
+            onWindow: (win, client) => this._layer.adopt(win, client),
+            onWindowGone: () => this._layer.forget(),
+            onMessage: msg => this._onMessage(msg),
+            log,
+        });
+        this._visibility = new Visibility({onChange: visible => this._onVisibleChanged(visible)});
+        this._layer.setShown(this._visibility.visible);
+        this._reveal = new RevealController({
+            config,
+            send: msg => this._client.send(msg),
+            visible: this._visibility.visible,
+        });
+        this._clock = new PanelClock({log});
+        this._dock = new PanelDock({
+            layer: this._layer.actor,
+            onChange: size => this._onDockChanged(size),
+            log,
+        });
+        this._extensionStateId = Main.extensionManager.connect('extension-state-changed', (_m, ext) => {
+            if (ext.uuid === HIDETOPBAR_UUID)
+                this._syncAutohidePanel();
+        });
+        this._syncAutohidePanel();
+        this._client.start();
+    }
+
+    get notchClient() {
+        return this._client;
+    }
+
+    get notchLayer() {
+        return this._layer;
+    }
+
+    get lastGlass() {
+        return this._lastGlass;
+    }
+
+    /** Cho kịch bản headless: trạng thái ẩn/hiện, viên nang đang ghép, có rào riêng không. */
+    get debugState() {
+        return {
+            reveal: this._reveal.state,
+            dock: this._dock.size,
+            visible: this._visibility.visible,
+            hasEdgeBarrier: this._edgeBarrier !== null,
+            isAutohidePanel: this._isAutohidePanel,
+        };
+    }
+
+    destroy() {
+        Main.extensionManager.disconnect(this._extensionStateId);
+        this._edgeBarrier?.destroy();
+        this._edgeBarrier = null;
+        this._reveal.destroy();
+        this._visibility.destroy();
+        this._dock.destroy();
+        this._clock.destroy();
+        // Thứ tự bắt buộc: ẩn layer (unmap) trước khi kill tiến trình.
+        this._layer.destroy();
+        this._client.destroy();
+        this._lastGlass = null;
+    }
+
+    // Có hidetopbar thì dùng rào của nó: thanh trượt xuống là tín hiệu hiện (quyết định 10a, S14).
+    // Không có thì tự dựng rào ở giữa mép trên.
+    _syncAutohidePanel() {
+        const ext = Main.extensionManager.lookup(HIDETOPBAR_UUID);
+        this._isAutohidePanel = ext?.state === ExtensionState.ACTIVE;
+        if (this._isAutohidePanel) {
+            this._edgeBarrier?.destroy();
+            this._edgeBarrier = null;
+        } else if (!this._edgeBarrier) {
+            this._edgeBarrier = new EdgeBarrier({
+                width: EDGE_BARRIER_WIDTH,
+                threshold: this._config.pressureThreshold,
+                timeoutMs: this._config.pressureTimeoutMs,
+                onTrigger: () => this._reveal.edge(),
+            });
+        }
+        this._reveal.panel(this._isPanelShown());
+    }
+
+    _isPanelShown() {
+        return this._isAutohidePanel && this._dock.size !== null;
+    }
+
+    _onDockChanged(size) {
+        this._client.send({t: 'dock', w: size?.w ?? null, h: size?.h ?? null});
+        this._reveal.panel(this._isPanelShown());
+    }
+
+    _onVisibleChanged(visible) {
+        this._layer.setShown(visible);
+        this._client.send({t: 'visible', on: visible});
+        this._reveal.visible(visible);
+    }
+
+    // Tiến trình (re)start: nó không nhớ gì, gửi lại toàn bộ trạng thái.
+    _onReady() {
+        const size = this._dock.size;
+        if (size)
+            this._client.send({t: 'dock', w: size.w, h: size.h});
+        if (!this._visibility.visible)
+            this._client.send({t: 'visible', on: false});
+        this._dock.setExpanded(false);
+        this._reveal.clientRestarted();
+    }
+
+    _onMessage(msg) {
+        switch (msg.t) {
+        case 'ready':
+            this._onReady();
+            break;
+        case 'state':
+            this._log.debug(`state expanded=${msg.expanded} view=${msg.view}`);
+            this._dock.setExpanded(msg.expanded === true);
+            this._reveal.expanded(msg.expanded === true);
+            break;
+        case 'hover':
+            this._reveal.hover(msg.on === true);
+            break;
+        case 'glass':
+            this._lastGlass = isGlassRect(msg.rect) ? msg.rect : null;
+            if (msg.rect !== null && this._lastGlass === null)
+                this._log.warn(`invalid glass rect ${JSON.stringify(msg.rect)}`);
+            break;
+        case 'activity':
+            break;
+        case 'log':
+            (this._log[msg.level] ?? this._log.info)(`client: ${msg.msg}`);
+            break;
+        default:
+            this._log.warn(`unknown message type '${msg.t}'`);
+        }
+    }
+}
+
+function primaryMonitorInfo() {
+    const {primaryIndex, primaryMonitor} = Main.layoutManager;
+    return {
+        w: primaryMonitor.width,
+        h: primaryMonitor.height,
+        scale: global.display.get_monitor_scale(primaryIndex),
+    };
+}
+
+function isGlassRect(rect) {
+    return Array.isArray(rect) && rect.length === 5 && rect.every(v => Number.isFinite(v) && v >= 0);
+}
