@@ -304,6 +304,9 @@ export const steps = [
 
             await run.pointer.click(P.screenPoint(HOME_MEDIA_ART));
             await run.waitFor(() => P.session()?.debugState?.state?.view === 'music', 'bấm ảnh bìa mở màn music', 2000);
+            // Đưa con trỏ vào vùng giao nhau của Home và Music (`P.BODY`) trước khi rời vùng input mới để huỷ leave_timer.
+            run.pointer.moveTo(...P.screenPoint(P.BODY));
+            await run.waitPick(MUSIC_PLAY_PAUSE, true, 1000);
             await run.sleep(450);
             run.check('mediaHomeSlotArtOpensMusicView', P.session().debugState.state.view === 'music');
 
