@@ -18,3 +18,6 @@ docs/*.mp4
 .idea/
 *.swp
 .DS_Store
+
+# Kết quả demo/render sinh ra khi chạy
+/out/
