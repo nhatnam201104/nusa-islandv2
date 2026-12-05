@@ -22,6 +22,7 @@ readonly TIMEOUT_S="${NUSA_TIMEOUT:-480}"
 readonly WAYLAND_NAME="nusa-test-$$"
 readonly EXTRA_UUIDS="${NUSA_EXTRA_UUIDS:-}"
 readonly DCONF_FILE="${NUSA_DCONF_FILE:-}"
+readonly DEMO_FLAG="${NUSA_DEMO:-1}"
 readonly USER_EXT_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/gnome-shell/extensions"
 readonly CLIENT="$ROOT/target/debug/nusa-island"
 
@@ -94,14 +95,21 @@ inner() {
 export -f inner
 export PRODUCT_UUID HARNESS_UUID SCHEMA_ID ROOT OUT REFRESH TIMEOUT_S WAYLAND_NAME EXTRA_UUIDS DCONF_FILE CLIENT
 
+DEMO_ENV=()
+if [[ "$DEMO_FLAG" == "1" ]]; then
+    DEMO_ENV=(NUSA_DEMO=1)
+else
+    DEMO_ENV=(-u NUSA_DEMO)
+fi
+
 env -u DISPLAY -u WAYLAND_DISPLAY -u WAYLAND_SOCKET \
+    "${DEMO_ENV[@]}" \
     XDG_CONFIG_HOME="$SANDBOX/config" \
     XDG_CACHE_HOME="$SANDBOX/cache" \
     XDG_STATE_HOME="$SANDBOX/state" \
     XDG_DATA_HOME="$SANDBOX/data" \
     XDG_RUNTIME_DIR="$SANDBOX/runtime" \
     NUSA_TEST_OUT="$OUT" ${NUSA_WAYLAND_DEBUG:+WAYLAND_DEBUG=client} \
-    ${NUSA_DEMO:+NUSA_DEMO="$NUSA_DEMO"} \
     NUSA_TEST_CLIENT_PATH="$CLIENT" \
     dbus-run-session -- bash -c inner
 
@@ -134,6 +142,10 @@ echo "report: $OUT/report.json"
 if [[ -n "$BAD_LOG" ]]; then
     echo "FAIL: shell.log has warnings:" >&2
     echo "$BAD_LOG" >&2
+    exit 1
+fi
+if [[ "$DEMO_FLAG" != "1" ]] && ! grep -q 'no feature demo for message, dropped' "$OUT/shell.log"; then
+    echo "FAIL: expected log entry for dropped demo.* message without NUSA_DEMO" >&2
     exit 1
 fi
 [[ "$PASSED" == "True" ]] || { echo "FAIL: scenario checks failed" >&2; exit 1; }

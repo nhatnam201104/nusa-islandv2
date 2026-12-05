@@ -10,11 +10,16 @@ import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 import * as Config from 'resource:///org/gnome/shell/misc/config.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
+import {steps as clipboardSteps} from './clipboardSteps.js';
+import {foundationSteps, noDemoSteps} from './foundationSteps.js';
 import {glassSteps} from './glassSteps.js';
+import {steps as lockscreenSteps} from './lockscreenSteps.js';
+import {steps as mediaSteps} from './mediaSteps.js';
 import {PlainClient} from './plainClient.js';
 import {VirtualPointer} from './pointer.js';
 import * as P from './probes.js';
 import {autohideSteps, edgeSteps} from './revealSteps.js';
+import {steps as systemSteps} from './systemSteps.js';
 
 const CYCLES = Number(GLib.getenv('NUSA_TEST_CYCLES') ?? 20);
 const SETTLE_MS = 700;
@@ -92,7 +97,12 @@ class Run {
         const steps = ready.session.isAutohidePanel ? autohideSteps : edgeSteps;
         this._timings.revealMode = ready.session.isAutohidePanel ? 'hidetopbar' : 'edge-barrier';
         await steps(this);
-        await this._tabbarSteps();
+        if (GLib.getenv('NUSA_DEMO') === '1')
+            await foundationSteps(this);
+        else
+            await noDemoSteps(this);
+        for (const step of [...mediaSteps, ...systemSteps, ...clipboardSteps, ...lockscreenSteps])
+            await step(this);
         await glassSteps(this);
 
         await this._overviewAndFullscreen();
@@ -106,55 +116,6 @@ class Run {
     }
 
     // ---------- các bước chung ----------
-
-    async _tabbarSteps() {
-        const hasDemo = GLib.getenv('NUSA_DEMO') === '1';
-        const send = msg => {
-            if (!P.session()?.notchClient?.send(msg))
-                throw new Error(`could not send ${msg.t}`);
-        };
-        this.moveAway();
-        send({t: 'reveal', on: true, reason: 'key'});
-        await this.sleep(450);
-        send({t: 'open', reason: 'key'});
-        await this.waitFor(() => P.session()?.debugState?.state?.view === 'home', 'open home for tabbar', 2000);
-        await this.sleep(500);
-
-        const barWidth = hasDemo ? 242 + 26.5 : 242;
-        const barLeft = 550 - barWidth / 2;
-        const barRight = 550 + barWidth / 2;
-        const y = 146 + 10 + 13;
-        this.check('tabbarClickRegionMatchesWidth',
-            P.pickAt({dx: barLeft + 2, dy: y}) === 'notch' &&
-            P.pickAt({dx: barRight - 2, dy: y}) === 'notch' &&
-            P.pickAt({dx: barLeft - 3, dy: y}) !== 'notch' &&
-            P.pickAt({dx: barRight + 3, dy: y}) !== 'notch');
-
-        const musicX = barLeft + 5 + 73 + 26.5 / 2;
-        await this.pointer.click(P.screenPoint({dx: musicX, dy: y}));
-        await this.sleep(250);
-        this.check('dimmedTabDoesNotSwitch', P.session().debugState.state.view === 'home');
-
-        if (hasDemo) {
-            const demoX = barLeft + 5 + 73 + 6 * 26.5 + 26.5 / 2;
-            await this.pointer.click(P.screenPoint({dx: demoX, dy: y}));
-            await this.waitFor(() => P.session()?.debugState?.state?.view === 'demo', 'demo tab switch', 2000);
-            await this.probe('03b-tab-demo');
-            this.check('demoTabSwitchesView', P.session().debugState.state.view === 'demo');
-
-            const homeX = barLeft + 5 + 26.5 / 2;
-            const demoY = 220 + 10 + 13;
-            await this.pointer.click(P.screenPoint({dx: homeX, dy: demoY}));
-            await this.waitFor(() => P.session()?.debugState?.state?.view === 'home', 'home tab switch back', 2000);
-            this.check('homeTabSwitchesBack', P.session().debugState.state.view === 'home');
-        }
-
-        send({t: 'close', reason: 'key'});
-        this.moveAway();
-        await this.sleep(500);
-        send({t: 'reveal', on: false, reason: 'key'});
-        await this.sleep(500);
-    }
 
     async _overviewAndFullscreen() {
         await this.revealByPointer();

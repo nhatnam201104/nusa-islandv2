@@ -17,6 +17,7 @@ const MAGENTA: Rgb = (0.9, 0.3, 0.8);
 const ORANGE: Rgb = (1.0, 0.62, 0.11);
 const GREEN: Rgb = (0.24, 0.86, 0.52);
 const CYAN: Rgb = (0.15, 0.82, 0.88);
+const YELLOW: Rgb = (1.0, 0.86, 0.15);
 
 fn block(w: f64, h: f64, color: Rgb, is_round: bool) -> gtk::Widget {
     let area = gtk::DrawingArea::new();
@@ -59,11 +60,19 @@ pub fn panel(view: View) -> gtk::Widget {
     fixed.upcast()
 }
 
-/// Thu gọn: chấm cam bên trái (chỗ ảnh bìa), khối xanh bên phải (chỗ sóng nhạc).
+/// Thu gọn cho activity dài (`Demo`): chấm cam bên trái, khối xanh lá bên phải.
 pub fn collapsed() -> CollapsedParts {
     CollapsedParts {
         left: block(21.0, 21.0, ORANGE, true),
         right: block(10.0, 10.0, GREEN, false),
+    }
+}
+
+/// Thu gọn cho activity ngắn (`DemoShort`): khối xanh dương bên trái, chấm vàng bên phải.
+pub fn collapsed_short() -> CollapsedParts {
+    CollapsedParts {
+        left: block(18.0, 18.0, BLUE, false),
+        right: block(12.0, 12.0, YELLOW, true),
     }
 }
 

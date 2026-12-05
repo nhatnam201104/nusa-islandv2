@@ -10,7 +10,7 @@ pub mod view;
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use self::protocol::DemoIn;
+use self::protocol::{DemoIn, DemoShortIn};
 use super::{
     ActivityKind, ActivityUpdate, CollapsedParts, Contributions, Feature, FeatureId, FeatureIn,
     HomeSlot, Ports,
@@ -18,6 +18,7 @@ use super::{
 use crate::metrics::View;
 
 pub const PREFIX: &str = "demo";
+pub const SHORT_NAME: &str = "demo-short";
 const ENV: &str = "NUSA_DEMO";
 
 /// `NUSA_DEMO=1` trong môi trường của tiến trình (extension kế thừa môi trường của gnome-shell).
@@ -57,9 +58,9 @@ impl Feature for Demo {
             return;
         };
         match *msg {
-            DemoIn::Activity { on, ms } => (ports.activity)(ActivityUpdate {
+            DemoIn::Activity { on } => (ports.activity)(ActivityUpdate {
                 on,
-                kind: ms.map_or(ActivityKind::Long, |ms| ActivityKind::Short { ms }),
+                kind: ActivityKind::Long,
             }),
             DemoIn::Show { view } => (ports.select)(view),
             DemoIn::Fill { slot, on } => {
@@ -84,6 +85,46 @@ impl Feature for Demo {
 
     fn build_collapsed(&self) -> Option<CollapsedParts> {
         Some(view::collapsed())
+    }
+}
+
+/// Chủ activity ngắn riêng cho `demo` (T9), tách ô trên `ActivityBoard` khỏi activity dài của [`Demo`].
+#[derive(Default)]
+pub struct DemoShort {
+    ports: RefCell<Option<Ports>>,
+}
+
+impl Feature for DemoShort {
+    fn id(&self) -> FeatureId {
+        FeatureId::DemoShort
+    }
+
+    fn start(&self, ports: Ports) {
+        self.ports.replace(Some(ports));
+    }
+
+    fn on_message(&self, msg: &FeatureIn) {
+        let FeatureIn::DemoShort(DemoShortIn::Activity { on, ms }) = *msg else {
+            return;
+        };
+        if let Some(ports) = self.ports.borrow().clone() {
+            (ports.activity)(ActivityUpdate {
+                on,
+                kind: ActivityKind::Short { ms },
+            });
+        }
+    }
+
+    fn contributions(&self) -> Contributions {
+        Contributions {
+            views: Vec::new(),
+            home_slots: Vec::new(),
+            collapsed: true,
+        }
+    }
+
+    fn build_collapsed(&self) -> Option<CollapsedParts> {
+        Some(view::collapsed_short())
     }
 }
 
@@ -115,23 +156,33 @@ mod tests {
     #[test]
     fn activity_message_becomes_long_or_short_activity() {
         let (demo, seen) = started();
-        demo.on_message(&FeatureIn::Demo(DemoIn::Activity { on: true, ms: None }));
-        demo.on_message(&FeatureIn::Demo(DemoIn::Activity {
+        demo.on_message(&FeatureIn::Demo(DemoIn::Activity { on: true }));
+        let short_seen = Rc::new(RefCell::new(Vec::new()));
+        let rec = Rc::clone(&short_seen);
+        let short = DemoShort::default();
+        short.start(Ports {
+            send: Rc::new(|_| {}),
+            log: Rc::new(|_, _| {}),
+            activity: Rc::new(move |u| rec.borrow_mut().push(u)),
+            select: Rc::new(|_| {}),
+        });
+        short.on_message(&FeatureIn::DemoShort(DemoShortIn::Activity {
             on: true,
-            ms: Some(1500),
+            ms: 1500,
         }));
         assert_eq!(
             *seen.activity.borrow(),
-            [
-                ActivityUpdate {
-                    on: true,
-                    kind: ActivityKind::Long
-                },
-                ActivityUpdate {
-                    on: true,
-                    kind: ActivityKind::Short { ms: 1500 }
-                },
-            ]
+            [ActivityUpdate {
+                on: true,
+                kind: ActivityKind::Long
+            }]
+        );
+        assert_eq!(
+            *short_seen.borrow(),
+            [ActivityUpdate {
+                on: true,
+                kind: ActivityKind::Short { ms: 1500 }
+            }]
         );
     }
 

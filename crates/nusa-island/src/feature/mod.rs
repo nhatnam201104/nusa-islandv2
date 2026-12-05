@@ -32,6 +32,9 @@ pub enum FeatureId {
     /// Dữ liệu giả để kiểm khung (nền chung Q5): chỉ bản debug, chỉ bật khi `NUSA_DEMO=1`.
     #[cfg(debug_assertions)]
     Demo,
+    /// Chủ activity ngắn giả (nền chung T9) để kiểm luật ngắn đè dài trên `ActivityBoard`.
+    #[cfg(debug_assertions)]
+    DemoShort,
 }
 
 impl FeatureId {
@@ -41,6 +44,8 @@ impl FeatureId {
         FeatureId::Clipboard,
         #[cfg(debug_assertions)]
         FeatureId::Demo,
+        #[cfg(debug_assertions)]
+        FeatureId::DemoShort,
     ];
     pub const COUNT: usize = Self::ALL.len();
 
@@ -57,6 +62,8 @@ impl FeatureId {
             FeatureId::Clipboard => clipboard::PREFIX,
             #[cfg(debug_assertions)]
             FeatureId::Demo => demo::PREFIX,
+            #[cfg(debug_assertions)]
+            FeatureId::DemoShort => demo::SHORT_NAME,
         }
     }
 }
@@ -69,6 +76,8 @@ pub enum FeatureIn {
     Clipboard(ClipboardIn),
     #[cfg(debug_assertions)]
     Demo(demo::protocol::DemoIn),
+    #[cfg(debug_assertions)]
+    DemoShort(demo::protocol::DemoShortIn),
     /// Chỉ có trong test của khung, vì enum của các feature thật còn rỗng.
     #[cfg(test)]
     Test {
@@ -85,6 +94,8 @@ impl FeatureIn {
             FeatureIn::Clipboard(_) => FeatureId::Clipboard,
             #[cfg(debug_assertions)]
             FeatureIn::Demo(_) => FeatureId::Demo,
+            #[cfg(debug_assertions)]
+            FeatureIn::DemoShort(_) => FeatureId::DemoShort,
             #[cfg(test)]
             FeatureIn::Test { to, .. } => *to,
         }
@@ -270,7 +281,10 @@ pub fn registry() -> Vec<Rc<dyn Feature>> {
     let features = if demo::is_enabled() {
         [
             features,
-            vec![Rc::new(demo::Demo::default()) as Rc<dyn Feature>],
+            vec![
+                Rc::new(demo::Demo::default()) as Rc<dyn Feature>,
+                Rc::new(demo::DemoShort::default()) as Rc<dyn Feature>,
+            ],
         ]
         .concat()
     } else {
@@ -290,7 +304,10 @@ pub fn registry_with_demo(on_fill: Rc<dyn Fn(HomeSlot, bool)>) -> Vec<Rc<dyn Fea
     if demo::is_enabled() {
         [
             features,
-            vec![Rc::new(demo::Demo::with_fill(on_fill)) as Rc<dyn Feature>],
+            vec![
+                Rc::new(demo::Demo::with_fill(on_fill)) as Rc<dyn Feature>,
+                Rc::new(demo::DemoShort::default()) as Rc<dyn Feature>,
+            ],
         ]
         .concat()
     } else {
