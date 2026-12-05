@@ -10,6 +10,7 @@ struct Fake {
     ports: RefCell<Option<Ports>>,
     panic_on: Option<&'static str>,
     contributions: Contributions,
+    collapsed_width: Option<f64>,
 }
 
 impl Fake {
@@ -30,12 +31,22 @@ impl Fake {
         panic_on: Option<&'static str>,
         contributions: Contributions,
     ) -> Rc<Self> {
+        Self::build_wide(id, panic_on, contributions, None)
+    }
+
+    fn build_wide(
+        id: FeatureId,
+        panic_on: Option<&'static str>,
+        contributions: Contributions,
+        collapsed_width: Option<f64>,
+    ) -> Rc<Self> {
         Rc::new(Self {
             id,
             calls: RefCell::new(Vec::new()),
             ports: RefCell::new(None),
             panic_on,
             contributions,
+            collapsed_width,
         })
     }
 
@@ -97,6 +108,15 @@ impl Feature for Fake {
 
     fn build_collapsed(&self) -> Option<crate::feature::CollapsedParts> {
         self.record("build_collapsed".into());
+        None
+    }
+
+    fn collapsed_width(&self) -> Option<f64> {
+        self.collapsed_width
+    }
+
+    fn build_collapsed_bar(&self) -> Option<gtk::Widget> {
+        self.record("build_collapsed_bar".into());
         None
     }
 }
@@ -459,4 +479,63 @@ fn build_home_slot_and_set_home_active_reach_each_slot_owner() {
             "set_active(HomeSlot(Meters),true)"
         ]
     );
+}
+
+#[test]
+fn wide_collapsed_width_and_bar_builder_respect_contributions_and_panics() {
+    let media = Fake::build_wide(
+        FeatureId::Media,
+        None,
+        Contributions {
+            collapsed: false,
+            ..Contributions::default()
+        },
+        Some(340.0),
+    );
+    let system = Fake::build_wide(
+        FeatureId::System,
+        None,
+        Contributions {
+            collapsed: true,
+            ..Contributions::default()
+        },
+        Some(crate::metrics::OSD_COLLAPSED_WIDTH),
+    );
+    let clipboard = Fake::build_wide(
+        FeatureId::Clipboard,
+        Some("build_collapsed_bar"),
+        Contributions {
+            collapsed: true,
+            ..Contributions::default()
+        },
+        Some(999.0),
+    );
+    let (host, rec) = host(&[media.clone(), system.clone(), clipboard.clone()]);
+    assert_eq!(
+        host.collapsed_width(FeatureId::Media),
+        None,
+        "collapsed=false ignores custom width"
+    );
+    assert_eq!(
+        host.collapsed_width(FeatureId::System),
+        Some(crate::metrics::OSD_COLLAPSED_WIDTH)
+    );
+    assert_eq!(
+        host.collapsed_width(FeatureId::Clipboard),
+        Some(crate::metrics::MAX_COLLAPSED_WIDTH)
+    );
+    let widths = host.collapsed_widths();
+    assert_eq!(
+        widths[FeatureId::System.index()],
+        Some(crate::metrics::OSD_COLLAPSED_WIDTH)
+    );
+    assert!(host.build_collapsed_bar(FeatureId::Media).is_none());
+    assert!(host.build_collapsed_bar(FeatureId::System).is_none());
+    assert!(media.calls().is_empty());
+    assert_eq!(system.calls(), ["build_collapsed_bar"]);
+
+    assert!(host.build_collapsed_bar(FeatureId::Clipboard).is_none());
+    assert!(!host.is_running(FeatureId::Clipboard));
+    assert_eq!(host.collapsed_width(FeatureId::Clipboard), None);
+    assert_eq!(rec.errors().len(), 1);
 }

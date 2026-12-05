@@ -6,7 +6,7 @@
 
 use crate::metrics::{
     COLLAPSED, COLLAPSED_EAR, COLLAPSED_RADIUS, EXPANDED_EAR, EXPANDED_RADIUS, GLASS_BOTTOM_ALPHA,
-    GLASS_HEIGHT, GLASS_MIN_TOP_RATIO, GLASS_RIM_ALPHA, SURFACE_WIDTH, View,
+    GLASS_HEIGHT, GLASS_MIN_TOP_RATIO, GLASS_RIM_ALPHA, MAX_COLLAPSED_WIDTH, SURFACE_WIDTH, View,
 };
 use crate::motion::Lerp;
 use crate::protocol::{DockSize, GlassRect};
@@ -90,6 +90,20 @@ impl Outline {
             top_radius: 0.0,
             radius: COLLAPSED_RADIUS,
             glass: 0.0,
+        }
+    }
+
+    /// Notch thu gọn dính mép với bề rộng tuỳ chọn (vd. OSD hệ thống rộng hơn 232 px).
+    /// Bề rộng được kẹp về `[COLLAPSED.width, MAX_COLLAPSED_WIDTH]`; không hữu hạn thì về chuẩn.
+    pub fn collapsed_wide(width: f64) -> Self {
+        let width = if width.is_finite() {
+            width.clamp(COLLAPSED.width, MAX_COLLAPSED_WIDTH)
+        } else {
+            COLLAPSED.width
+        };
+        Self {
+            width,
+            ..Self::collapsed()
         }
     }
 

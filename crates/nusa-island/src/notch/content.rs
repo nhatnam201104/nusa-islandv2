@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use gtk::prelude::*;
 use gtk::{graphene, gsk};
 
-use crate::feature::CollapsedParts;
+use crate::feature::{CollapsedParts, FeatureId};
 use crate::layout::{self, Layer};
 use crate::shape::{Outline, Rect};
 
@@ -14,12 +14,14 @@ use crate::shape::{Outline, Rect};
 pub enum LayerWidgets {
     View(gtk::Widget),
     Collapsed(CollapsedParts),
+    /// Nội dung thu gọn phủ toàn thân (vd. OSD có thanh mức hoặc nhãn dài ở giữa).
+    CollapsedBar(gtk::Widget),
 }
 
 impl LayerWidgets {
     fn all(&self) -> Vec<&gtk::Widget> {
         match self {
-            LayerWidgets::View(w) => vec![w],
+            LayerWidgets::View(w) | LayerWidgets::CollapsedBar(w) => vec![w],
             LayerWidgets::Collapsed(p) => vec![&p.left, &p.right],
         }
     }
@@ -68,13 +70,18 @@ impl Layers {
         }
     }
 
-    /// Màn ở giữa mép trên đúng cỡ màn; hai phần thu gọn căn giữa trong vùng vuông hai đầu thân
-    /// của hình thu gọn `collapsed`.
-    pub fn allocate(&self, collapsed: &Outline) {
+    /// Màn ở giữa mép trên đúng cỡ màn; nội dung thu gọn đặt theo hình thu gọn riêng của chính
+    /// feature đó (`collapsed_for`), nên khi cross-fade giữa hai bề rộng khác nhau lớp cũ không nhảy.
+    pub fn allocate(&self, collapsed_for: impl Fn(FeatureId) -> Outline) {
         for (&layer, widgets) in &self.built {
-            let rect = layout::layer_rect(layer, collapsed);
+            let rect = match layer {
+                Layer::View(_) => layout::layer_rect(layer, &Outline::collapsed()),
+                Layer::Collapsed(id) => layout::layer_rect(layer, &collapsed_for(id)),
+            };
             match widgets {
-                Some(LayerWidgets::View(w)) => place(w, rect),
+                Some(LayerWidgets::View(w)) | Some(LayerWidgets::CollapsedBar(w)) => {
+                    place(w, rect);
+                }
                 Some(LayerWidgets::Collapsed(parts)) => {
                     let (left, right) = layout::collapsed_regions(rect.w, rect.h);
                     place_centered(&parts.left, offset(left, rect));

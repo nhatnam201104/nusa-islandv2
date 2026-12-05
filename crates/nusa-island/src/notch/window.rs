@@ -6,6 +6,7 @@ use std::rc::Rc;
 use gtk::cairo;
 use gtk::prelude::*;
 
+use crate::feature::FeatureId;
 use crate::layout::Layer;
 use crate::metrics::{SURFACE_HEIGHT, SURFACE_WIDTH};
 use crate::model::Model;
@@ -41,6 +42,7 @@ impl NotchWindow {
     pub fn new(
         app: &gtk::Application,
         tabs: TabBar,
+        collapsed_widths: [Option<f64>; FeatureId::COUNT],
         stage_hooks: StageHooks,
         content_hooks: ContentHooks,
         pointer: PointerHooks,
@@ -57,11 +59,16 @@ impl NotchWindow {
         window.add_css_class(CSS_CLASS);
         install_css(&window);
 
-        let stage = Stage::new(tabs, stage_hooks, content_hooks);
+        let stage = Stage::new(tabs, collapsed_widths, stage_hooks, content_hooks);
         window.set_child(Some(&stage));
         attach_pointer(&window, &stage, pointer);
 
-        let input_rects = Rc::new(RefCell::new(Model::new().with_tabs(tabs).input_rects()));
+        let input_rects = Rc::new(RefCell::new(
+            Model::new()
+                .with_tabs(tabs)
+                .with_collapsed_widths(collapsed_widths)
+                .input_rects(),
+        ));
         reapply_input_region_on_layout(&window, Rc::clone(&input_rects));
         Self {
             window,
@@ -84,7 +91,7 @@ impl NotchWindow {
             outline: model.target_outline(),
             is_tabbar_shown: model.is_tabbar_shown(),
             layer,
-            collapsed: model.collapsed_outline(),
+            dock: model.dock(),
             active_view: model.last_view(),
         });
         if !model.is_visible() {

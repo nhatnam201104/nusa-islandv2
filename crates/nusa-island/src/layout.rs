@@ -3,7 +3,8 @@
 //! Gốc toạ độ của nội dung là góc trên trái **thân** panel (không tính tai), như mẫu của spike.
 
 use crate::feature::{FeatureId, HomeSlot};
-use crate::metrics::{SURFACE_WIDTH, View};
+use crate::metrics::{COLLAPSED, MAX_COLLAPSED_WIDTH, SURFACE_WIDTH, View};
+use crate::protocol::DockSize;
 use crate::shape::{Outline, Rect};
 
 /// Bốn vạch chia dọc trên màn home 1050 × 146 (đo từ video, `views/home.py`).
@@ -23,6 +24,30 @@ pub const fn home_slot_rect(slot: HomeSlot) -> Rect {
         HomeSlot::Week => (826.0, 224.0),
     };
     Rect { x, y: 0.0, w, h }
+}
+
+/// Ép bề rộng thu gọn tuỳ chọn về `[COLLAPSED.width, MAX_COLLAPSED_WIDTH]`.
+/// Giá trị không hữu hạn (NaN/∞) coi như không đặt (dùng chuẩn).
+pub fn clamp_collapsed_width(width: f64) -> Option<f64> {
+    width
+        .is_finite()
+        .then(|| width.clamp(COLLAPSED.width, MAX_COLLAPSED_WIDTH))
+}
+
+/// Hình thu gọn (dính mép hoặc viên nang ghép thanh) cho một feature có hoặc không có bề rộng
+/// riêng. Khi ghép thanh, bề rộng không nhỏ hơn viên nang `dock`.
+pub fn collapsed_outline(dock: Option<DockSize>, custom_width: Option<f64>) -> Outline {
+    let width = custom_width.and_then(clamp_collapsed_width);
+    match (dock, width) {
+        (None, None) => Outline::collapsed(),
+        (None, Some(w)) => Outline::collapsed_wide(w),
+        (Some(dock), None) => Outline::docked(dock),
+        (Some(dock), Some(w)) => {
+            let mut o = Outline::docked(dock);
+            o.width = o.width.max(w);
+            o
+        }
+    }
 }
 
 /// Một lớp nội dung của notch: một màn của panel mở rộng, hoặc dạng thu gọn của feature giữ activity.

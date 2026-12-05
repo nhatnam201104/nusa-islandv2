@@ -13,6 +13,7 @@ use super::{
     ActivityUpdate, CollapsedParts, Contributions, Feature, FeatureId, FeatureIn, FeatureOut,
     HomeSlot, Ports, ViewTarget,
 };
+use crate::layout;
 use crate::metrics::View;
 use crate::protocol::LogLevel;
 
@@ -36,6 +37,7 @@ pub struct Host {
 struct Slot {
     feature: Rc<dyn Feature>,
     contributions: Contributions,
+    collapsed_width: Option<f64>,
     has_failed: Rc<Cell<bool>>,
 }
 
@@ -78,9 +80,17 @@ impl Host {
                 "home slot",
             );
         }
+        let collapsed_width = if contributions.collapsed {
+            feature
+                .collapsed_width()
+                .and_then(layout::clamp_collapsed_width)
+        } else {
+            None
+        };
         self.slots.push(Slot {
             feature,
             contributions,
+            collapsed_width,
             has_failed: Rc::new(Cell::new(false)),
         });
     }
@@ -169,6 +179,29 @@ impl Host {
         }
         self.call(self.slot(id)?, "build_collapsed", |f| f.build_collapsed())
             .flatten()
+    }
+
+    /// Nội dung dạng thu gọn phủ toàn thân (vd. OSD Mốc 3). `None` nếu feature dùng [`Self::build_collapsed`].
+    pub fn build_collapsed_bar(&self, id: FeatureId) -> Option<gtk::Widget> {
+        if !self.has_collapsed(id) {
+            return None;
+        }
+        self.call(self.slot(id)?, "build_collapsed_bar", |f| {
+            f.build_collapsed_bar()
+        })
+        .flatten()
+    }
+
+    /// Bề rộng thu gọn riêng của một feature (đã kẹp hợp lệ). `None` nếu dùng chuẩn hoặc đã hỏng.
+    pub fn collapsed_width(&self, id: FeatureId) -> Option<f64> {
+        self.slot(id)
+            .filter(|s| s.contributions.collapsed && !s.has_failed.get())
+            .and_then(|s| s.collapsed_width)
+    }
+
+    /// Bảng bề rộng thu gọn riêng của mọi feature, theo thứ tự [`FeatureId::ALL`].
+    pub fn collapsed_widths(&self) -> [Option<f64>; FeatureId::COUNT] {
+        std::array::from_fn(|i| self.collapsed_width(FeatureId::ALL[i]))
     }
 
     /// Màn, ô home, vùng thu gọn của từng feature, theo thứ tự đăng ký.

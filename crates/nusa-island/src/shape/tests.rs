@@ -56,6 +56,26 @@ fn collapsed_outline_matches_metrics() {
 }
 
 #[test]
+fn collapsed_wide_clamps_to_valid_range_and_keeps_collapsed_profile() {
+    let o = Outline::collapsed_wide(crate::metrics::OSD_COLLAPSED_WIDTH);
+    assert_eq!(o.width, crate::metrics::OSD_COLLAPSED_WIDTH);
+    assert_eq!(
+        (o.height, o.ear, o.top_radius, o.radius, o.glass),
+        (COLLAPSED.height, COLLAPSED_EAR, 0.0, COLLAPSED_RADIUS, 0.0)
+    );
+    assert_eq!(Outline::collapsed_wide(100.0).width, COLLAPSED.width);
+    assert_eq!(
+        Outline::collapsed_wide(999.0).width,
+        crate::metrics::MAX_COLLAPSED_WIDTH
+    );
+    assert_eq!(Outline::collapsed_wide(f64::NAN).width, COLLAPSED.width);
+    assert_eq!(
+        Outline::collapsed_wide(f64::INFINITY).width,
+        COLLAPSED.width
+    );
+}
+
+#[test]
 fn expanded_outline_uses_view_size_and_full_glass() {
     let o = Outline::expanded(View::Home);
     assert_eq!((o.width, o.height), (1050.0, 146.0));

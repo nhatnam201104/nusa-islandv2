@@ -79,13 +79,19 @@ fn activate(app: &gtk::Application) {
     let features = build_features(&ctl);
     let host = Host::new(features, host_ports(&ctl));
     let tabs = TabBar::new(&host.owned_views());
-    ctl.model.set(Model::new().with_tabs(tabs));
+    let collapsed_widths = host.collapsed_widths();
+    ctl.model.set(
+        Model::new()
+            .with_tabs(tabs)
+            .with_collapsed_widths(collapsed_widths),
+    );
     if ctl.host.set(host).is_err() {
         unreachable!("host is set once in activate");
     }
     let window = NotchWindow::new(
         app,
         tabs,
+        collapsed_widths,
         stage_hooks(&ctl),
         content_hooks(&ctl),
         pointer_hooks(&ctl),
@@ -118,7 +124,10 @@ fn content_hooks(ctl: &Rc<Controller>) -> ContentHooks {
             match layer {
                 Layer::View(View::Home) => Some(LayerWidgets::View(ctl.ensure_home().widget())),
                 Layer::View(view) => host.build_view(view).map(LayerWidgets::View),
-                Layer::Collapsed(id) => host.build_collapsed(id).map(LayerWidgets::Collapsed),
+                Layer::Collapsed(id) => host
+                    .build_collapsed_bar(id)
+                    .map(LayerWidgets::CollapsedBar)
+                    .or_else(|| host.build_collapsed(id).map(LayerWidgets::Collapsed)),
             }
         }),
         on_active: Box::new(move |layer, on| {

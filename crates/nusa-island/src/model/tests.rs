@@ -456,6 +456,46 @@ mod content {
         let (m, _) = run(m, &[Inbound::Dock(Some(dock))]);
         assert_eq!(m.collapsed_outline(), Outline::docked(dock));
     }
+
+    #[test]
+    fn wide_collapsed_activity_expands_target_and_input_rects_then_restores() {
+        let mut widths = [None; FeatureId::COUNT];
+        widths[FeatureId::System.index()] = Some(crate::metrics::OSD_COLLAPSED_WIDTH);
+        let m = Model::new().with_collapsed_widths(widths);
+        let (m, _) = run(m, &[REVEAL]);
+        let (m, _) = m.activity(FeatureId::Media, LONG_ON, 0);
+        assert_eq!(m.target_outline(), Outline::collapsed());
+
+        let short = ActivityUpdate {
+            on: true,
+            kind: ActivityKind::Short { ms: 1500 },
+        };
+        let (m, _) = m.activity(FeatureId::System, short, 100);
+        let expected_wide = Outline::collapsed_wide(crate::metrics::OSD_COLLAPSED_WIDTH);
+        assert_eq!(m.target_outline(), expected_wide);
+        assert_eq!(m.input_rects(), vec![expected_wide.bounds()]);
+        // Lớp cũ (Media) giữ bề rộng chuẩn để không nhảy lúc cross-fade.
+        assert_eq!(
+            m.collapsed_outline_for(FeatureId::Media),
+            Outline::collapsed()
+        );
+        assert_eq!(m.collapsed_outline_for(FeatureId::System), expected_wide);
+
+        // Khi ghép thanh: OSD mở rộng viên nang, Media vẫn giữ cỡ dock.
+        let dock = DockSize { w: 220, h: 32 };
+        let (docked, _) = m.handle(&Inbound::Dock(Some(dock)));
+        assert_eq!(
+            docked.target_outline().width,
+            crate::metrics::OSD_COLLAPSED_WIDTH
+        );
+        assert_eq!(docked.collapsed_outline_for(FeatureId::Media).width, 220.0);
+
+        // Hết hạn OSD -> co về Media 232 px (hoặc 220 px khi ghép thanh).
+        let (m, _) = m.expire_activity(1600);
+        assert_eq!(m.target_outline(), Outline::collapsed());
+        let (docked, _) = docked.expire_activity(1600);
+        assert_eq!(docked.target_outline(), Outline::docked(dock));
+    }
 }
 
 #[test]

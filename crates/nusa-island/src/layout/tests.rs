@@ -117,3 +117,31 @@ fn home_slots_tile_between_the_four_dividers() {
     }
     assert_eq!(HomeSlot::from_name("nope"), None);
 }
+
+#[test]
+fn clamp_collapsed_width_handles_bounds_and_non_finite() {
+    assert_eq!(clamp_collapsed_width(312.0), Some(312.0));
+    assert_eq!(clamp_collapsed_width(120.0), Some(COLLAPSED.width));
+    assert_eq!(clamp_collapsed_width(900.0), Some(MAX_COLLAPSED_WIDTH));
+    assert_eq!(clamp_collapsed_width(f64::NAN), None);
+    assert_eq!(clamp_collapsed_width(f64::INFINITY), None);
+}
+
+#[test]
+fn collapsed_outline_widens_edge_and_docked_without_shrinking_dock() {
+    assert_eq!(collapsed_outline(None, None), Outline::collapsed());
+    assert_eq!(
+        collapsed_outline(None, Some(312.0)),
+        Outline::collapsed_wide(312.0)
+    );
+    let small_dock = DockSize { w: 220, h: 32 };
+    assert_eq!(
+        collapsed_outline(Some(small_dock), None),
+        Outline::docked(small_dock)
+    );
+    let wide_dock = collapsed_outline(Some(small_dock), Some(312.0));
+    assert_eq!((wide_dock.width, wide_dock.height), (312.0, 32.0));
+    assert_eq!((wide_dock.ear, wide_dock.top_radius), (0.0, 16.0));
+    let big_dock = DockSize { w: 360, h: 32 };
+    assert_eq!(collapsed_outline(Some(big_dock), Some(312.0)).width, 360.0);
+}

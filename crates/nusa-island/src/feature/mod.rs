@@ -261,6 +261,19 @@ pub trait Feature {
     fn build_collapsed(&self) -> Option<CollapsedParts> {
         None
     }
+
+    /// Bề rộng riêng cho dạng thu gọn khi feature giữ activity (`contributions().collapsed`).
+    /// `None`: dùng cỡ chuẩn (`COLLAPSED.width` khi dính mép, cỡ `dock` khi ghép thanh).
+    /// `Some(w)`: mở rộng tới `w` (kẹp về `[COLLAPSED.width, MAX_COLLAPSED_WIDTH]`), dùng cho OSD.
+    fn collapsed_width(&self) -> Option<f64> {
+        None
+    }
+
+    /// Nội dung dạng thu gọn phủ toàn thân (thay cho hai vùng vuông trái/phải của
+    /// [`Self::build_collapsed`]), dùng cho OSD có thanh mức hoặc nhãn ở giữa. Gọi một lần.
+    fn build_collapsed_bar(&self) -> Option<gtk::Widget> {
+        None
+    }
 }
 
 /// Hai vùng của dạng thu gọn: hình vuông cạnh bằng chiều cao notch, sát mép trái và mép phải

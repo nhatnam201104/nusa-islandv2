@@ -9,11 +9,12 @@ use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 
 use crate::crossfade::CrossFade;
+use crate::feature::FeatureId;
 use crate::layout::{self, Layer};
 use crate::metrics::{SURFACE_HEIGHT, SURFACE_WIDTH, View};
 use crate::model::GlassReport;
 use crate::motion::Tween;
-use crate::protocol::Outbound;
+use crate::protocol::{DockSize, Outbound};
 use crate::shape::Outline;
 use crate::tabs::TabBar;
 
@@ -37,7 +38,7 @@ pub struct Target {
     pub outline: Outline,
     pub is_tabbar_shown: bool,
     pub layer: Option<Layer>,
-    pub collapsed: Outline,
+    pub dock: Option<DockSize>,
     pub active_view: View,
 }
 
@@ -77,8 +78,10 @@ mod imp {
         pub(super) hooks: RefCell<Option<StageHooks>>,
         pub(super) content_hooks: RefCell<Option<Rc<ContentHooks>>>,
         pub(super) layers: RefCell<Layers>,
-        /// Hình thu gọn hiện tại: nội dung thu gọn đặt theo nó.
-        pub(super) collapsed: Cell<Option<Outline>>,
+        /// Trạng thái ghép thanh gần nhất (`None`: chưa đặt; `Some(dock)`: giá trị từ `Model`).
+        pub(super) dock: Cell<Option<Option<DockSize>>>,
+        /// Bề rộng thu gọn riêng của từng feature, cố định từ lúc dựng host.
+        pub(super) collapsed_widths: Cell<[Option<f64>; FeatureId::COUNT]>,
         pub(super) tabs: Cell<TabBar>,
         pub(super) active_view: Cell<Option<View>>,
     }
@@ -98,8 +101,11 @@ mod imp {
 
     impl WidgetImpl for Stage {
         fn size_allocate(&self, _width: i32, _height: i32, _baseline: i32) {
-            let collapsed = self.collapsed.get().unwrap_or(Outline::collapsed());
-            self.layers.borrow().allocate(&collapsed);
+            let dock = self.dock.get().flatten();
+            let widths = self.collapsed_widths.get();
+            self.layers
+                .borrow()
+                .allocate(|id| layout::collapsed_outline(dock, widths[id.index()]));
         }
 
         fn snapshot(&self, snapshot: &gtk::Snapshot) {
@@ -156,21 +162,26 @@ glib::wrapper! {
 }
 
 impl Stage {
-    pub fn new(tabs: TabBar, hooks: StageHooks, content: ContentHooks) -> Self {
+    pub fn new(
+        tabs: TabBar,
+        collapsed_widths: [Option<f64>; FeatureId::COUNT],
+        hooks: StageHooks,
+        content: ContentHooks,
+    ) -> Self {
         let stage: Self = glib::Object::new();
         stage.set_size_request(SURFACE_WIDTH as i32, SURFACE_HEIGHT as i32);
         stage.imp().tabs.set(tabs);
+        stage.imp().collapsed_widths.set(collapsed_widths);
         stage.imp().hooks.replace(Some(hooks));
         stage.imp().content_hooks.replace(Some(Rc::new(content)));
         stage
     }
 
-    /// Chạy tới hình đích và lớp nội dung mới. Cùng đích thì không làm gì. `collapsed` là hình thu
-    /// gọn hiện tại, nơi đặt nội dung thu gọn.
+    /// Chạy tới hình đích và lớp nội dung mới. Cùng đích thì không làm gì.
     pub fn set_target(&self, target: Target) {
         let imp = self.imp();
         self.ensure_built(target.layer);
-        if imp.collapsed.replace(Some(target.collapsed)) != Some(target.collapsed) {
+        if imp.dock.replace(Some(target.dock)) != Some(target.dock) {
             self.queue_allocate();
         }
         if imp.active_view.replace(Some(target.active_view)) != Some(target.active_view) {

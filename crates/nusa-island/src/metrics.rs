@@ -21,6 +21,9 @@ pub const COLLAPSED: PanelSize = PanelSize {
 };
 pub const COLLAPSED_EAR: f64 = 9.0;
 pub const COLLAPSED_RADIUS: f64 = 11.0;
+/// Bề rộng mặc định cho dạng thu gọn kiểu OSD (Mốc 3) và giới hạn trên cho mọi feature.
+pub const OSD_COLLAPSED_WIDTH: f64 = 312.0;
+pub const MAX_COLLAPSED_WIDTH: f64 = 480.0;
 
 /// Panel mở rộng: tai lõm 13 ở mép trên, góc dưới 24.
 pub const EXPANDED_EAR: f64 = 13.0;
@@ -164,6 +167,15 @@ mod tests {
     fn collapsed_fits_inside_every_expanded_view() {
         for &v in View::ALL {
             assert!(v.size().width >= COLLAPSED.width && v.size().height >= COLLAPSED.height);
+        }
+    }
+
+    #[test]
+    fn wide_collapsed_bounds_are_ordered_and_fit_surface() {
+        const {
+            assert!(COLLAPSED.width <= OSD_COLLAPSED_WIDTH);
+            assert!(OSD_COLLAPSED_WIDTH <= MAX_COLLAPSED_WIDTH);
+            assert!(MAX_COLLAPSED_WIDTH + 2.0 * COLLAPSED_EAR <= SURFACE_WIDTH);
         }
     }
 }

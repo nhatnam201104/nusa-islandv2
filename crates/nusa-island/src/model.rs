@@ -46,6 +46,9 @@ pub struct Model {
     last_view: View,
     tabs: TabBar,
     activity: ActivityBoard,
+    collapsed_widths: [Option<f64>; FeatureId::COUNT],
+    /// Feature đang giữ dạng thu gọn theo lần cập nhật/hết hạn activity gần nhất.
+    collapsed_holder: Option<FeatureId>,
     /// Lần cuối đã báo extension là có activity. So với cái này chứ không với bảng cũ, để hẹn giờ
     /// tới trễ (entry đã quá hạn trước khi `expire`) vẫn báo tắt đúng một lần.
     is_activity_reported: bool,
@@ -67,12 +70,27 @@ impl Model {
             last_view: View::Home,
             tabs: TabBar::empty(),
             activity: ActivityBoard::new(),
+            collapsed_widths: [None; FeatureId::COUNT],
+            collapsed_holder: None,
             is_activity_reported: false,
         }
     }
 
     pub const fn with_tabs(self, tabs: TabBar) -> Self {
         Self { tabs, ..self }
+    }
+
+    /// Bề rộng thu gọn riêng cho từng feature (vd. OSD Mốc 3). Giá trị không hợp lệ được kẹp.
+    pub fn with_collapsed_widths(self, widths: [Option<f64>; FeatureId::COUNT]) -> Self {
+        let collapsed_widths = widths.map(|w| w.and_then(crate::layout::clamp_collapsed_width));
+        Self {
+            collapsed_widths,
+            ..self
+        }
+    }
+
+    pub fn dock(&self) -> Option<DockSize> {
+        self.dock
     }
 
     pub fn tabs(&self) -> TabBar {
@@ -184,7 +202,8 @@ impl Model {
     }
 
     fn with_activity(self, activity: ActivityBoard, now_ms: u64) -> (Self, Vec<Outbound>) {
-        let is_on = activity.holder(now_ms).is_some();
+        let holder = activity.holder(now_ms);
+        let is_on = holder.is_some();
         let out = if is_on == self.is_activity_reported {
             Vec::new()
         } else {
@@ -193,6 +212,7 @@ impl Model {
         (
             Self {
                 activity,
+                collapsed_holder: holder,
                 is_activity_reported: is_on,
                 ..self
             },
@@ -293,10 +313,18 @@ impl Model {
         }
     }
 
-    /// Hình thu gọn (notch dính mép hoặc viên nang ghép thanh), bất kể đang ở chế độ nào. Nội dung
-    /// thu gọn đặt theo hình này để không nhảy theo panel đang mở ra.
+    /// Hình thu gọn của một feature cụ thể (có xét bề rộng riêng của feature đó).
+    pub fn collapsed_outline_for(&self, id: FeatureId) -> Outline {
+        crate::layout::collapsed_outline(self.dock, self.collapsed_widths[id.index()])
+    }
+
+    /// Hình thu gọn (notch dính mép hoặc viên nang ghép thanh), mở rộng theo feature đang giữ
+    /// activity nếu nó có bề rộng riêng (vd. OSD Mốc 3).
     pub fn collapsed_outline(&self) -> Outline {
-        self.dock.map_or(Outline::collapsed(), Outline::docked)
+        let width = self
+            .collapsed_holder
+            .and_then(|id| self.collapsed_widths[id.index()]);
+        crate::layout::collapsed_outline(self.dock, width)
     }
 
     /// Lớp nội dung cần hiện (nền chung T5): màn đang mở, hoặc dạng thu gọn của feature đang giữ

@@ -180,6 +180,8 @@ Các hook giao diện và cổng sẵn có trong [`crates/nusa-island/src/featur
 - `build_view(view)` dựng widget cỡ `view.size()` (gọi lười một lần ở lần đầu mở màn).
 - `build_home_slot(slot)` dựng widget cỡ `layout::home_slot_rect(slot)` (gọi một lần khi màn home dựng).
 - `build_collapsed()` trả `CollapsedParts { left, right }` đặt vào hai vùng vuông đầu/cuối dạng thu gọn.
+- `collapsed_width()` (tuỳ chọn, mặc định `None`) mở rộng bề rộng dạng thu gọn khi feature giữ activity (vd. `Some(metrics::OSD_COLLAPSED_WIDTH)` cho OSD Mốc 3, tự kẹp trong `[COLLAPSED.width, MAX_COLLAPSED_WIDTH]`).
+- `build_collapsed_bar()` (tuỳ chọn, mặc định `None`) trả một widget phủ toàn thân dạng thu gọn thay cho hai vùng vuông của `build_collapsed()` (dùng cho thanh mức / nhãn OSD).
 - `set_visible(on)` báo layer ẩn/hiện (overview/fullscreen); `set_active(target, on)` báo màn / ô home / vùng thu gọn vừa vào hoặc rời cây vẽ.
 - 4 cổng trong `Ports`:
   - `(ports.send)(FeatureOut::Media(...))`: gửi tin ra extension (host chặn nếu gửi tin mang id feature khác).
