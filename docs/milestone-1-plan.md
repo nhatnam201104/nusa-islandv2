@@ -51,7 +51,8 @@ Cargo.toml                    workspace
 crates/nusa-island/           binary GTK (gtk4 0.11 feature gnome_50, libadwaita 0.9)
   src/main.rs                 khởi tạo app, đọc stdin trên GLib main loop (không thread)
   src/protocol.rs             parse/serialize JSON từng dòng (serde), test đơn vị
-  src/notch/{window,stage,shape,spring,region,metrics}.rs
+  src/{metrics,motion,shape}.rs   số đo, chuyển động, hình dạng: thuần dữ liệu, không GTK (T2)
+  src/notch/{window,stage,region}.rs   phần GTK (T3)
 extension/                    nusa-island@nhatnam201104.github.io
   metadata.json  extension.js  clientProcess.js  notchLayer.js  visibility.js
   panelClock.js  panelDock.js  glass.js  schemas/
@@ -68,14 +69,27 @@ Mỗi việc xong khi **lệnh kiểm** ở cột cuối chạy đạt.
 |---|---|---|
 | T0 | Cài công cụ: `rustup component add llvm-tools-preview && cargo install cargo-llvm-cov` | `cargo llvm-cov --version` |
 | T1 | Workspace Rust + `protocol.rs` (test trước: parse mọi `t`, dòng lỗi, trường thiếu) | `cargo test -p nusa-island protocol` |
-| T2 | `spring.rs`, `shape.rs` (đường viền notch + tai lõm, viên nang), `metrics.rs` port từ spike, test hình học | `cargo test`, coverage ≥ 80% cho 3 module |
+| T2 ✅ | `motion.rs` (thay spring của spike: ease-out đo từ video, xem dưới), `shape.rs` (đường viền notch + tai lõm, viên nang, gradient, dải kính), `metrics.rs`, test hình học và test bám đường cong video | `cargo test`, coverage ≥ 80% cho 3 module (đạt: metrics 100%, motion 98%, shape 100%) |
 | T3 | Cửa sổ trong suốt + `Stage` vẽ khung và thanh tab rỗng, input region theo hình đích (`gdk::Surface::set_input_region`), CSS ở mức trên `STYLE_PROVIDER_PRIORITY_USER`, bỏ class `background` | Chạy tay `cargo run` trong nested shell, ảnh chụp không có nền theme |
 | T4 | Extension: `clientProcess.js` (spawn `Meta.WaylandClient`, respawn có giới hạn, pipe JSON), `notchLayer.js` (layer trên `panelBox`, nhận actor ở `window-created`), teardown theo các bẫy trong README spike | Kịch bản headless: 0 CRITICAL, bật/tắt 20 lần không sót actor |
 | T5 | `visibility.js` (overview, fullscreen, khoá máy → gửi `visible`; **quyết định 10**: ẩn khi nhàn rỗi, hiện qua rào áp lực, bỏ qua khi giữ nút chuột/fullscreen/overview, thời gian chờ ẩn và cooldown; trả lời S14), `panelClock.js` (dời/trả `dateMenu`), `panelDock.js` (ghép thanh khi `hidetopbar` hiện, sửa lỗi spike: panel mở rộng phải dời theo thanh) | Kịch bản headless hai lượt: sạch và kèm `liquid-glass` + `hidetopbar` |
-| T6 | Kính: Rust chỉ gửi `glass` sau khi spring dừng, extension fade-in 120 ms, ẩn ngay khi bắt đầu animation | A/B 10 chu kỳ mở/đóng: CPU shell có kính ≤ không kính + 1 điểm |
+| T6 | Kính: Rust chỉ gửi `glass` sau khi tween dừng, extension fade-in 120 ms, ẩn ngay khi bắt đầu animation | A/B 10 chu kỳ mở/đóng: CPU shell có kính ≤ không kính + 1 điểm |
 | T7 | Bộ đo: `measure-live.py` (CPU/GPU/RSS), khung rớt bằng `sysprof-cli` hoặc đo `presented` của stage trong chế độ debug của extension, vòng 100 chu kỳ đo RSS | Ghi số vào `docs/perf-baseline.md`, mọi ngưỡng ở `decisions.md` đạt |
 | T8 | `Makefile`: `build`, `install`, `uninstall`, `backup`, `restore`, `test` (cargo + headless). `uninstall` trả đồng hồ, gỡ khỏi `enabled-extensions`, xoá binary/schema | Trên máy này: install → đăng nhập lại → uninstall → không còn file nào, `enabled-extensions` như trước |
 | T9 | Checklist phiên thật (bản sản phẩm), ảnh duyệt ở eDP-1 144 Hz và DP-2 60 Hz | Toàn bộ mục checklist được đánh dấu |
+
+### Ghi chú T2: chuyển động theo video
+
+Đo lại bề rộng notch từng khung trong video (`tools/video-notch-width.py`) cho thấy mốc "63% sau 133 ms, 92% sau 200 ms" trong README spike không khớp với spring nào mà vẫn không vọt lố. Video có khung lặp, nên mỗi mốc lệch được ±1 khung. Đường cong thật là ease-out: nhanh nhất lúc đầu, không vọt lố, dừng hẳn sau ~370–400 ms. Fit cả hai lần chuyển động (mở khung 42→55, thu khung 105→119):
+
+| Đường cong | Sai số rms | Về sát đích (1 px) |
+|---|---|---|
+| Spring spike (response 0,38, damping 0,92) | 6,6% | 590 ms |
+| Spring tốt nhất có điều kiện dừng ≤ 420 ms | 6,2% | 417 ms |
+| Hàm mũ τ = 98 ms | 3,6% | 671 ms |
+| **Ease-out `1 − (1 − t)^3,2` trong 400 ms (chọn)** | **3,8%** | **400 ms** |
+
+Đổi đích giữa chừng thì chạy lại 400 ms từ vị trí hiện tại: vị trí liền mạch, vận tốc đổi đột ngột, chấp nhận được. Kiểm bằng mắt ở T3.
 
 ## 7. Rủi ro
 
