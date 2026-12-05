@@ -20,7 +20,7 @@ Môi trường đích: Ubuntu 26.04, GNOME Shell 50.1 (Mutter 18, Wayland). Lapt
 
 | Mốc | Nội dung |
 |---|---|
-| 1 | Khung vỏ: ghim cửa sổ, dời đồng hồ, mở/đóng, ẩn khi overview/fullscreen/khoá máy, bộ đo ngân sách hiệu năng. Cơ chế ghim theo [`spikes/notch-window`](../spikes/notch-window/README.md), kể cả các bẫy đã gặp |
+| 1 | Khung vỏ: ghim cửa sổ, dời đồng hồ, mở/đóng, ẩn khi overview/fullscreen/khoá máy, bộ đo ngân sách hiệu năng. Cơ chế ghim theo [`spikes/notch-window`](../spikes/notch-window/README.md), kể cả các bẫy đã gặp. Kế hoạch: [`milestone-1-plan.md`](milestone-1-plan.md) |
 | 2 | Media (MPRIS, ảnh bìa, điều khiển, cuộn đổi bài) |
 | 3 | Hệ thống & OSD (volume/brightness, pin, Bluetooth, mixer từng app) |
 | 4 | Clipboard (watcher trong extension, lưu SQLite trong tiến trình Rust) |

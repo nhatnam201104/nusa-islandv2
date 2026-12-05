@@ -1,0 +1,90 @@
+# Kế hoạch Mốc 1: khung vỏ notch (Rust + extension)
+
+> Ngày lập: 2026-12-05. Đầu vào: `docs/decisions.md`, `spikes/notch-window/README.md` (cơ chế, bẫy, số đo phiên thật).
+> Spike là **mẫu hành vi**, không copy nguyên văn: code sản phẩm viết lại bằng Rust, extension viết lại gọn theo cấu trúc dưới đây.
+
+## 1. Mục tiêu (Goal)
+
+Một notch chạy được hằng ngày trên phiên thật: ghim ở giữa mép trên màn hình chính, dời đồng hồ sang phải, mở/đóng bằng hover/click/phím tắt, ẩn khi overview/fullscreen/khoá máy, ghép vào top bar khi `hidetopbar` hiện thanh. Vùng mở rộng **chỉ có khung + thanh tab rỗng**, chưa có widget. Cài/gỡ/sao lưu bằng `make`.
+
+## 2. Ngoài phạm vi
+
+Media, OSD, clipboard, lock screen (Mốc 2–5). Nội dung các màn trong video (giữ ở spike, port dần theo mốc). Lớp kính: **có** trong Mốc 1 nhưng theo ràng buộc S12 (chỉ hiện khi đứng yên).
+
+## 3. Các điểm phải chốt trước khi code
+
+| # | Câu hỏi | Đề xuất | Lý do |
+|---|---|---|---|
+| P1 | Kênh extension ↔ tiến trình Rust | **Giữ pipe stdin/stdout, đổi sang JSON từng dòng.** D-Bus chỉ dùng cho điều khiển từ ngoài (CLI debug), thêm sau nếu cần | Tiến trình **bắt buộc** do extension spawn (S10: chỉ `Meta.WaylandClient` mới nhận diện được cửa sổ), nên pipe luôn có sẵn, riêng tư (tiến trình khác không ghi vào được), sống chết theo tiến trình, không cần tên bus, không lo giả mạo. D-Bus session thì mọi tiến trình của user đều gọi được, phải kiểm PID chủ tên |
+| P2 | systemd `--user` (tài liệu 02 §6.3) | **Bỏ.** Extension spawn và respawn (đã có trong spike, giới hạn số lần) | Cửa sổ do systemd chạy thì extension không nhận diện được. Ghi đè §6.3 của tài liệu 02 |
+| P3 | Nơi đặt binary | `~/.local/libexec/nusa-island/nusa-island`; extension đọc đường dẫn từ khoá GSettings `client-path` (mặc định đường dẫn trên) | Tránh nhầm với lệnh người dùng trong `~/.local/bin`; đổi được khi phát triển (`cargo run`) |
+| P4 | UUID extension sản phẩm | `nusa-island@nhatnam201104.github.io` | Khác UUID spike để chạy song song khi so sánh. Lưu ý: trên máy còn thư mục `nasu-island@…` (dự án cũ, chưa bật), không đụng |
+
+## 4. Giao thức (P1, nếu được chốt)
+
+Mỗi dòng một object JSON, có trường `"t"` (type). Bên nhận bỏ qua và ghi log dòng không hợp lệ, không crash.
+
+**Extension → Rust (stdin)**
+
+| `t` | Trường | Ý nghĩa |
+|---|---|---|
+| `hello` | `proto: 1`, `monitor: {w,h,scale,refresh}` | Gửi ngay sau spawn. Rust trả `ready` |
+| `open` / `close` / `toggle` | `reason: "hover"\|"click"\|"key"` | Lệnh mở/đóng |
+| `dock` | `w`, `h` hoặc `null` | Ghép vào thanh (viên nang) hoặc về dạng dính mép |
+| `visible` | `on: bool` | Layer bị ẩn (overview/fullscreen/khoá): Rust **dừng mọi animation/timer** |
+| `pointer` | `inside: bool` | Extension báo chuột vào/ra vùng notch (hover có trễ do Rust quyết) |
+
+**Rust → extension (stdout)**
+
+| `t` | Trường | Ý nghĩa |
+|---|---|---|
+| `ready` | `proto: 1`, `version` | Bắt tay xong |
+| `state` | `expanded: bool`, `view` | Đổi trạng thái (cho log và phép đo) |
+| `glass` | `rect: [x,y,w,h,r]` hoặc `null` | Chỉ gửi khi panel **đã đứng yên** (S12) |
+| `log` | `level`, `msg` | Log về journal của shell (stderr vẫn có) |
+
+## 5. Cấu trúc repo đích
+
+```
+Cargo.toml                    workspace
+crates/nusa-island/           binary GTK (gtk4 0.11 feature gnome_50, libadwaita 0.9)
+  src/main.rs                 khởi tạo app, đọc stdin trên GLib main loop (không thread)
+  src/protocol.rs             parse/serialize JSON từng dòng (serde), test đơn vị
+  src/notch/{window,stage,shape,spring,region,metrics}.rs
+extension/                    nusa-island@nhatnam201104.github.io
+  metadata.json  extension.js  clientProcess.js  notchLayer.js  visibility.js
+  panelClock.js  panelDock.js  glass.js  schemas/
+tools/measure-live.py         (chuyển từ spike) + tools/frame-report.js (xem T7)
+tests/headless/               kịch bản gnome-shell --headless (chuyển từ spike scenario.js)
+Makefile
+```
+
+## 6. Danh sách việc (thứ tự thực hiện)
+
+Mỗi việc xong khi **lệnh kiểm** ở cột cuối chạy đạt.
+
+| # | Việc | Lệnh kiểm |
+|---|---|---|
+| T0 | Cài công cụ: `rustup component add llvm-tools-preview && cargo install cargo-llvm-cov` | `cargo llvm-cov --version` |
+| T1 | Workspace Rust + `protocol.rs` (test trước: parse mọi `t`, dòng lỗi, trường thiếu) | `cargo test -p nusa-island protocol` |
+| T2 | `spring.rs`, `shape.rs` (đường viền notch + tai lõm, viên nang), `metrics.rs` port từ spike, test hình học | `cargo test`, coverage ≥ 80% cho 3 module |
+| T3 | Cửa sổ trong suốt + `Stage` vẽ khung và thanh tab rỗng, input region theo hình đích (`gdk::Surface::set_input_region`), CSS ở mức trên `STYLE_PROVIDER_PRIORITY_USER`, bỏ class `background` | Chạy tay `cargo run` trong nested shell, ảnh chụp không có nền theme |
+| T4 | Extension: `clientProcess.js` (spawn `Meta.WaylandClient`, respawn có giới hạn, pipe JSON), `notchLayer.js` (layer trên `panelBox`, nhận actor ở `window-created`), teardown theo các bẫy trong README spike | Kịch bản headless: 0 CRITICAL, bật/tắt 20 lần không sót actor |
+| T5 | `visibility.js` (overview, fullscreen, khoá máy → gửi `visible`), `panelClock.js` (dời/trả `dateMenu`), `panelDock.js` (ghép thanh khi `hidetopbar` hiện, sửa lỗi spike: panel mở rộng phải dời theo thanh) | Kịch bản headless hai lượt: sạch và kèm `liquid-glass` + `hidetopbar` |
+| T6 | Kính: Rust chỉ gửi `glass` sau khi spring dừng, extension fade-in 120 ms, ẩn ngay khi bắt đầu animation | A/B 10 chu kỳ mở/đóng: CPU shell có kính ≤ không kính + 1 điểm |
+| T7 | Bộ đo: `measure-live.py` (CPU/GPU/RSS), khung rớt bằng `sysprof-cli` hoặc đo `presented` của stage trong chế độ debug của extension, vòng 100 chu kỳ đo RSS | Ghi số vào `docs/perf-baseline.md`, mọi ngưỡng ở `decisions.md` đạt |
+| T8 | `Makefile`: `build`, `install`, `uninstall`, `backup`, `restore`, `test` (cargo + headless). `uninstall` trả đồng hồ, gỡ khỏi `enabled-extensions`, xoá binary/schema | Trên máy này: install → đăng nhập lại → uninstall → không còn file nào, `enabled-extensions` như trước |
+| T9 | Checklist phiên thật (bản sản phẩm), ảnh duyệt ở eDP-1 144 Hz và DP-2 60 Hz | Toàn bộ mục checklist được đánh dấu |
+
+## 7. Rủi ro
+
+| Rủi ro | Giảm thiểu |
+|---|---|
+| Tiến trình Rust khởi động chậm hơn Python làm extension lỡ `window-created` | Extension đã nhận actor qua `owns_window` không phụ thuộc thời gian. Đo thời gian tới `ready` trong T4 |
+| Sau khi đổi code extension phải đăng xuất mới nạp lại (Wayland) | Phát triển bằng nested `gnome-shell --devkit` và headless. Chỉ cài phiên thật ở T8/T9 |
+| `liquid-glass` truy cập `St.BoxLayout` đã huỷ khi đăng xuất (thấy trong log 16:30:58, tiến trình cũ) | Kiểm trong T5 xem việc dời `dateMenu` có góp phần không: so log đăng xuất khi có và không có extension |
+| Nền CPU shell ≈5–6% (extension khác + terminal) che mất chênh lệch nhỏ | Luôn đo A/B xen kẽ trong cùng phiên, không so với số cũ |
+
+## 8. Còn chờ người dùng (từ checklist spike, cần thao tác tay)
+
+Đồng hồ ở góc phải và trở về giữa khi tắt; click mở/đóng; click xuyên cạnh notch; overview; video fullscreen; Super+L; Alt-Tab/dock; `tiling-assistant`; `hidetopbar` gọi panel; thanh trượt xuống/lên; cắm/rút DP-2. Kết quả không chặn T0–T3 (phía Rust), nhưng chặn T4–T5 nếu có mục hỏng.
