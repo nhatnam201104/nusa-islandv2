@@ -18,7 +18,7 @@ Quyết định 11: pipe stdin/stdout, **mỗi dòng một object JSON**, có tr
 | `open` / `close` / `toggle` | `reason: "hover"\|"click"\|"key"` | Lệnh mở/đóng |
 | `dock` | `w`, `h` hoặc `null` | Ghép vào thanh (viên nang) hoặc về dạng dính mép |
 | `visible` | `on: bool` | Layer bị ẩn (overview/fullscreen): Rust về `hidden` ngay, **dừng mọi animation/timer**. Hiện lại thì vẫn ẩn, chờ `reveal` |
-| `reveal` | `on: bool`, `reason: "edge"\|"panel"\|"key"` | Extension quyết định hiện/ẩn dạng thu gọn theo quyết định 10 (rào áp lực, chuột rời 1 s). Rust chỉ vẽ, không tự đoán hover |
+| `reveal` | `on: bool`, `reason: "edge"\|"panel"\|"key"\|"activity"` | Extension quyết định hiện/ẩn dạng thu gọn theo quyết định 10 (rào áp lực, chuột rời 1 s). Rust chỉ vẽ, không tự đoán hover |
 
 ### Rust → extension (stdout)
 

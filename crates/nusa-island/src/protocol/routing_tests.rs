@@ -109,3 +109,14 @@ fn glass_rect_decodes_from_wire_array() {
         }
     );
 }
+
+#[test]
+fn reveal_accepts_activity_reason() {
+    assert_eq!(
+        parse_line(r#"{"t":"reveal","on":true,"reason":"activity"}"#).unwrap(),
+        Inbound::Reveal {
+            on: true,
+            reason: RevealReason::Activity
+        }
+    );
+}

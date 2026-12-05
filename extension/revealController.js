@@ -45,6 +45,11 @@ export class RevealController {
         this._dispatch({type: 'visible', on});
     }
 
+    /** Tiến trình báo có/không có activity (tin `activity`). */
+    activity(on) {
+        this._dispatch({type: 'activity', on});
+    }
+
     clientRestarted() {
         this._dispatch({type: 'clientRestarted'});
     }

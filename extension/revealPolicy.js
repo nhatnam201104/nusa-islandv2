@@ -6,6 +6,8 @@
 // - Con trỏ rời notch (và notch không mở rộng) thì sau `hideDelayMs` ẩn lại, rồi `cooldownMs` không
 //   nhận kích hoạt từ mép trên.
 // - Layer bị ẩn (overview, fullscreen) thì ẩn luôn, không cooldown.
+// - Tiến trình báo có activity (nhạc, OSD…) thì tự hiện, không xét cooldown, không đếm giờ ẩn. Hết
+//   activity thì quay về luật đếm giờ: ẩn sau `hideDelayMs` nếu con trỏ không ở trên notch (quyết định 10e).
 
 export const INITIAL_STATE = Object.freeze({
     revealed: false,
@@ -14,6 +16,7 @@ export const INITIAL_STATE = Object.freeze({
     expanded: false,
     panelShown: false,
     visible: true,
+    activity: false,
     cooldownUntil: 0,
 });
 
@@ -22,7 +25,8 @@ const CANCEL_HIDE = {type: 'cancelHideTimer'};
 
 /**
  * @param {object} state trạng thái hiện tại (bất biến)
- * @param {object} event `{type, ...}`: edge, panel, hover, expanded, hideTimeout, visible, clientRestarted
+ * @param {object} event `{type, ...}`: edge, panel, hover, expanded, hideTimeout, visible, activity,
+ *   clientRestarted
  * @param {{hideDelayMs: number, cooldownMs: number}} config
  * @returns {{state: object, actions: object[]}} actions: reveal, startHideTimer, cancelHideTimer
  */
@@ -47,7 +51,7 @@ const HANDLERS = {
                 return {state: next, actions: []};
             return {state: update(next, {revealed: true, reason: 'panel'}), actions: [reveal(true, 'panel')]};
         }
-        if (!next.revealed || next.hovered || next.expanded)
+        if (!next.revealed || next.hovered || next.expanded || next.activity)
             return {state: next, actions: []};
         return concealed(next, now + config.cooldownMs);
     },
@@ -68,17 +72,35 @@ const HANDLERS = {
         return concealed(state, now + config.cooldownMs);
     },
 
-    visible(state, {on}) {
+    visible(state, {on}, config) {
         const next = update(state, {visible: on});
         if (!on)
             return next.revealed ? concealed(next, next.cooldownUntil) : {state: next, actions: []};
-        if (next.panelShown && !next.revealed)
+        if (next.revealed)
+            return {state: next, actions: []};
+        if (next.panelShown)
             return {state: update(next, {revealed: true, reason: 'panel'}), actions: [reveal(true, 'panel')]};
+        if (next.activity)
+            return revealed(next, 'activity', config);
         return {state: next, actions: []};
     },
 
+    activity(state, {on}, config) {
+        const next = update(state, {activity: on});
+        if (!on) {
+            const actions = next.revealed && shouldHideLater(next) ? [startHide(config)] : [];
+            return {state: next, actions};
+        }
+        if (next.revealed)
+            return {state: next, actions: [CANCEL_HIDE]};
+        if (!next.visible)
+            return {state: next, actions: []};
+        return revealed(next, 'activity', config);
+    },
+
     clientRestarted(state, _event, config) {
-        const next = update(state, {hovered: false, expanded: false});
+        // Tiến trình mới chưa biết activity nào: nó báo lại sau `ready` (nền chung T3).
+        const next = update(state, {hovered: false, expanded: false, activity: false});
         if (!next.revealed)
             return {state: next, actions: []};
         return revealed(update(next, {revealed: false}), next.reason, config);
@@ -93,18 +115,22 @@ function reveal(on, reason) {
     return {type: 'reveal', on, reason};
 }
 
-// Đang ghép trong thanh hidetopbar thì thanh quyết định, không đếm giờ.
+// Đang ghép trong thanh hidetopbar thì thanh quyết định; có activity thì activity giữ: không đếm giờ.
 function shouldHideLater(state) {
-    return !state.hovered && !state.expanded && !state.panelShown;
+    return !state.hovered && !state.expanded && !state.panelShown && !state.activity;
+}
+
+function startHide(config) {
+    return {type: START_HIDE, ms: config.hideDelayMs};
 }
 
 function timerAction(state, config) {
-    return state.revealed && shouldHideLater(state) ? {type: START_HIDE, ms: config.hideDelayMs} : CANCEL_HIDE;
+    return state.revealed && shouldHideLater(state) ? startHide(config) : CANCEL_HIDE;
 }
 
 function revealed(state, reason, config) {
     const next = update(state, {revealed: true, reason});
-    const timer = shouldHideLater(next) ? [{type: START_HIDE, ms: config.hideDelayMs}] : [];
+    const timer = shouldHideLater(next) ? [startHide(config)] : [];
     return {state: next, actions: [reveal(true, reason), ...timer]};
 }
 

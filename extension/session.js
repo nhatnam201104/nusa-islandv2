@@ -182,6 +182,7 @@ export class NotchSession {
             this._glass.update(this._lastGlass);
             break;
         case 'activity':
+            this._reveal.activity(msg.on === true);
             break;
         case 'log':
             (this._log[msg.level] ?? this._log.info)(`client: ${msg.msg}`);

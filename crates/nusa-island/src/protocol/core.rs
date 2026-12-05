@@ -35,6 +35,8 @@ pub enum RevealReason {
     Edge,
     Panel,
     Key,
+    /// Có activity (nhạc, OSD…), nền chung T4.
+    Activity,
 }
 
 /// Hình dạng trên dây. Tách khỏi [`Inbound`] để kiểm ngữ nghĩa sau khi parse.
