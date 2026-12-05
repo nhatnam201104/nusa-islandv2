@@ -1104,4 +1104,84 @@ mod tests {
         let (_, fx2) = s.apply(MediaEvent::InitialSyncComplete, 200);
         assert!(sent_states(&fx2).is_empty());
     }
+
+    #[test]
+    fn art_switch_back_to_cached_url_cancels_inflight_and_ignores_stale_failure() {
+        let s = MediaState::new();
+        let (s, fx1) = s.apply(
+            MediaEvent::PlayerAppeared {
+                bus_name: "org.mpris.MediaPlayer2.spotify".into(),
+                props: player_props("A1", PlaybackStatus::Playing, Some("https://img/a.jpg")),
+            },
+            100,
+        );
+        let id_a = fx1
+            .iter()
+            .find_map(|e| match e {
+                MediaEffect::FetchArt { id, .. } => Some(*id),
+                _ => None,
+            })
+            .unwrap();
+        let (s, _) = s.apply(
+            MediaEvent::ArtLoaded {
+                id: id_a,
+                path: "/cache/a".into(),
+            },
+            150,
+        );
+
+        // Chuyển sang bài có ảnh B đang tải dở.
+        let mut tb = player_props("B", PlaybackStatus::Playing, Some("https://img/b.jpg")).track;
+        tb.trackid = Some("/track/B".into());
+        let (s, fx_b) = s.apply(
+            MediaEvent::PlayerPatched {
+                bus_name: "org.mpris.MediaPlayer2.spotify".into(),
+                patch: MprisPlayerPatch {
+                    track: Some(tb),
+                    ..Default::default()
+                },
+            },
+            200,
+        );
+        let id_b = fx_b
+            .iter()
+            .find_map(|e| match e {
+                MediaEffect::FetchArt { id, .. } => Some(*id),
+                _ => None,
+            })
+            .unwrap();
+
+        // Quay lại ảnh A đã cache trước khi B tải xong → huỷ B, tái dùng /cache/a, không FetchArt.
+        let mut ta2 = player_props("A2", PlaybackStatus::Playing, Some("https://img/a.jpg")).track;
+        ta2.trackid = Some("/track/A2".into());
+        let (s, fx_back) = s.apply(
+            MediaEvent::PlayerPatched {
+                bus_name: "org.mpris.MediaPlayer2.spotify".into(),
+                patch: MprisPlayerPatch {
+                    track: Some(ta2),
+                    ..Default::default()
+                },
+            },
+            250,
+        );
+        assert!(fx_back.contains(&MediaEffect::CancelArt));
+        assert!(!fx_back.iter().any(|e| matches!(e, MediaEffect::FetchArt { .. })));
+        assert_eq!(s.snapshot().art_path.as_deref(), Some("/cache/a"));
+
+        // Kết quả lỗi/thành công trễ của B không làm mất ảnh A.
+        let (s, fx_stale_fail) = s.apply(MediaEvent::ArtFailed { id: id_b }, 300);
+        assert!(fx_stale_fail.is_empty());
+        assert_eq!(s.snapshot().art_path.as_deref(), Some("/cache/a"));
+
+        // playerctld.instance_* đến khi đã có player chính vẫn bị bỏ qua hoàn toàn.
+        let (s, fx_proxy) = s.apply(
+            MediaEvent::PlayerAppeared {
+                bus_name: "org.mpris.MediaPlayer2.playerctld.instance_42".into(),
+                props: player_props("Proxy", PlaybackStatus::Playing, None),
+            },
+            350,
+        );
+        assert!(fx_proxy.is_empty());
+        assert_eq!(s.primary_bus_name(), Some("org.mpris.MediaPlayer2.spotify"));
+    }
 }

@@ -581,4 +581,63 @@ mod tests {
         ));
         assert!(matches!(missing_res, Err(ArtError::Io(_))));
     }
+
+    #[test]
+    fn eviction_at_exact_64_keeps_all_and_ignores_dotfiles_and_concurrent_cancel() {
+        let tmp = TempDir::new("exact64");
+        let cache = ArtCache::with_dir(tmp.0.clone());
+        let base_time = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+
+        // Đúng 64 file thường + 2 file ẩn `.tmp-*`: không được xoá file nào.
+        for i in 0..64_u64 {
+            let path = tmp.0.join(format!("item-{i:03}"));
+            std::fs::write(&path, b"x").unwrap();
+            let f = std::fs::OpenOptions::new().write(true).open(&path).unwrap();
+            f.set_modified(base_time + Duration::from_secs(i)).unwrap();
+        }
+        std::fs::write(tmp.0.join(".tmp-inprogress"), b"tmp").unwrap();
+        cache.evict_if_needed().unwrap();
+        let regular_count = std::fs::read_dir(&tmp.0)
+            .unwrap()
+            .filter(|e| {
+                !e.as_ref()
+                    .unwrap()
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with('.')
+            })
+            .count();
+        assert_eq!(regular_count, 64);
+        assert!(tmp.0.join(".tmp-inprogress").exists());
+
+        // Đúng biên 4 MiB không bị TooLarge ở bộ kiểm kích thước; 4 MiB + 1 bị từ chối.
+        let exact_4mib = vec![0_u8; MAX_ART_BYTES];
+        assert!(matches!(decode_texture(&exact_4mib), Err(ArtError::Decode(_))));
+        let over_4mib = vec![0_u8; MAX_ART_BYTES + 1];
+        assert_eq!(decode_texture(&over_4mib), Err(ArtError::TooLarge));
+
+        // Huỷ đồng thời giữa lúc 2 tác vụ load_art chạy trên MainContext qua ArtLoader.
+        let img1 = tmp.0.join("c1.png");
+        let img2 = tmp.0.join("c2.png");
+        std::fs::write(&img1, VALID_PNG_1X1).unwrap();
+        std::fs::write(&img2, VALID_PNG_1X1).unwrap();
+        let uri1 = gio::File::for_path(&img1).uri();
+        let uri2 = gio::File::for_path(&img2).uri();
+
+        let ctx = glib::MainContext::new();
+        let (r1, r2) = ctx
+            .with_thread_default(|| {
+                ctx.block_on(async {
+                    let mut loader = ArtLoader::default();
+                    let c1 = loader.begin(1);
+                    let f1 = load_art(&uri1, &cache, &c1);
+                    let c2 = loader.begin(2); // Huỷ c1 trước khi f1 xong.
+                    let f2 = load_art(&uri2, &cache, &c2);
+                    (f1.await, f2.await)
+                })
+            })
+            .unwrap();
+        assert_eq!(r1, Err(ArtError::Cancelled));
+        assert_eq!(r2, Ok(img2.to_string_lossy().into_owned()));
+    }
 }

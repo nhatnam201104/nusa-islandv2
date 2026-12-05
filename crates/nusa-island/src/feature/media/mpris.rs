@@ -647,4 +647,122 @@ mod tests {
         assert_eq!(s_props.status, PlaybackStatus::Stopped);
         assert_eq!(s_unk, None);
     }
+
+    #[test]
+    fn adversarial_unicode_10kb_nan_rate_length_artist_and_partial_patch_boundaries() {
+        // Chuỗi Unicode đa byte > 12 KB (emoji 4 byte + dấu tiếng Việt 3 byte): cắt đúng ranh giới 512 ký tự.
+        let unicode_title = "🎵ế".repeat(3_000);
+        assert!(unicode_title.len() > 10_000);
+        let unicode_artist = vec!["   ".to_owned(), "🎤".repeat(300), "".to_owned(), "🎹".repeat(300)];
+        let unicode_album = "Ả".repeat(3_500);
+        let long_url_file = format!("file:///nhac/{}.flac", "🎼".repeat(700));
+
+        let mut map = HashMap::new();
+        map.insert("Rate".into(), f64::NAN.to_variant());
+        map.insert(
+            "Metadata".into(),
+            meta_variant(vec![
+                ("xesam:title", unicode_title.to_variant()),
+                ("xesam:artist", unicode_artist.to_variant()),
+                ("xesam:album", unicode_album.to_variant()),
+            ]),
+        );
+        let (props, _) = parse_player_props(&map);
+        assert_eq!(props.rate, 1.0);
+        assert_eq!(props.track.title.chars().count(), 512);
+        assert_eq!(props.track.artist.chars().count(), 512);
+        assert_eq!(props.track.album.chars().count(), 512);
+        assert!(std::str::from_utf8(props.track.title.as_bytes()).is_ok());
+
+        // Fallback tên file từ xesam:url quá dài cũng cắt tối đa 512 ký tự, còn %20 thuần hoặc đuôi `/` về fallback.
+        let mut url_long = HashMap::new();
+        url_long.insert(
+            "Metadata".into(),
+            meta_variant(vec![("xesam:url", long_url_file.to_variant())]),
+        );
+        let (p_url_long, _) = parse_player_props(&url_long);
+        assert_eq!(p_url_long.track.title.chars().count(), 512);
+
+        for blank_url in [
+            "file:///music/%20%20%20",
+            "file:///music/album/",
+        ] {
+            let mut m = HashMap::new();
+            m.insert(
+                "Metadata".into(),
+                meta_variant(vec![("xesam:url", blank_url.to_variant())]),
+            );
+            let (p, _) = parse_player_props(&m);
+            assert_eq!(p.track.title, EMPTY_TITLE_FALLBACK);
+        }
+
+        // Chuỗi % sai dạng (%2, %ZZ) không làm panic và giữ nguyên.
+        let mut bad_pct = HashMap::new();
+        bad_pct.insert(
+            "Metadata".into(),
+            meta_variant(vec![("xesam:url", "file:///music/bai%2%ZZ.mp3".to_variant())]),
+        );
+        let (p_bad_pct, _) = parse_player_props(&bad_pct);
+        assert_eq!(p_bad_pct.track.title, "bai%2%ZZ.mp3");
+
+        // Rate vô cực âm/dương đều rơi về 1.0; artist toàn khoảng trắng về rỗng; trackid dạng `s` NoTrack về None.
+        for bad_rate in [f64::INFINITY, f64::NEG_INFINITY] {
+            let mut m = HashMap::new();
+            m.insert("Rate".into(), bad_rate.to_variant());
+            let (p, _) = parse_player_props(&m);
+            assert_eq!(p.rate, 1.0);
+        }
+        let mut empty_artist = HashMap::new();
+        empty_artist.insert(
+            "Metadata".into(),
+            meta_variant(vec![
+                ("xesam:artist", vec!["", "   "].to_variant()),
+                ("mpris:trackid", NO_TRACK_PATH.to_variant()),
+            ]),
+        );
+        let (p_ea, _) = parse_player_props(&empty_artist);
+        assert_eq!(p_ea.track.artist, "");
+        assert_eq!(p_ea.track.trackid, None);
+
+        // Các biên của mpris:length: f64 âm, f64 < 1000 us, -inf, u32=0, i32=-1, u64::MAX.
+        let check_len = |v: glib::Variant, expected: Option<u64>| {
+            let mut m = HashMap::new();
+            m.insert("Metadata".into(), meta_variant(vec![("mpris:length", v)]));
+            assert_eq!(parse_player_props(&m).0.track.length_ms, expected);
+        };
+        check_len((-5000.0_f64).to_variant(), None);
+        check_len((500.0_f64).to_variant(), None);
+        check_len(f64::NEG_INFINITY.to_variant(), None);
+        check_len((0_u32).to_variant(), None);
+        check_len((-1_i32).to_variant(), None);
+        check_len(u64::MAX.to_variant(), Some(u64::MAX / 1000));
+
+        // Bản vá PropertiesChanged từng phần: Position vượt độ dài hiện tại bị kẹp; Metadata ngắn hơn cũng kẹp Position cũ.
+        let mut base_map = HashMap::new();
+        base_map.insert("Position".into(), (50_000_000_i64).to_variant());
+        base_map.insert(
+            "Metadata".into(),
+            meta_variant(vec![
+                ("xesam:title", "Gốc".to_variant()),
+                ("mpris:length", (100_000_000_i64).to_variant()),
+            ]),
+        );
+        let (mut base, _) = parse_player_props(&base_map);
+        let mut pos_patch = HashMap::new();
+        pos_patch.insert("Position".into(), (250_000_000_i64).to_variant());
+        base.apply_patch(parse_player_patch(&pos_patch));
+        assert_eq!(base.position_ms, 100_000);
+        assert_eq!(base.track.title, "Gốc");
+
+        let mut short_meta_patch = HashMap::new();
+        short_meta_patch.insert(
+            "Metadata".into(),
+            meta_variant(vec![
+                ("xesam:title", "Ngắn hơn".to_variant()),
+                ("mpris:length", (30_000_000_i64).to_variant()),
+            ]),
+        );
+        base.apply_patch(parse_player_patch(&short_meta_patch));
+        assert_eq!(base.position_ms, 30_000);
+    }
 }

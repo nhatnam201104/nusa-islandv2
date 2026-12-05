@@ -152,4 +152,26 @@ mod tests {
         );
         assert_eq!(acc2.on_scroll(f64::INFINITY, 0.0, false, 900, true, true), None);
     }
+
+    #[test]
+    fn rapid_sub_threshold_negative_scrolls_and_cooldown_expiry_boundaries() {
+        let mut acc = ScrollAccumulator::new();
+        assert_eq!(acc.on_scroll(-15.0, 0.0, false, 1000, true, true), None);
+        assert_eq!(acc.on_scroll(-15.0, 0.0, false, 1010, true, true), None);
+        assert_eq!(acc.on_scroll(-9.0, 0.0, false, 1020, true, true), None);
+        // Chạm -40.0 px → Prev và khoá 600 ms tới 1630.
+        assert_eq!(
+            acc.on_scroll(-1.0, 0.0, false, 1030, true, true),
+            Some(ScrollAction::Prev)
+        );
+        // Cuộn trong lúc khoá không được dồn tích luỹ sang sau khi hết khoá.
+        assert_eq!(acc.on_scroll(35.0, 0.0, false, 1500, true, true), None);
+        assert_eq!(acc.on_scroll(30.0, 0.0, false, 1629, true, true), None);
+        // Đúng 1630 ms, +15 px chưa đủ ngưỡng 40 px vì tích luỹ trong lúc khoá đã bị xoá.
+        assert_eq!(acc.on_scroll(15.0, 0.0, false, 1630, true, true), None);
+        assert_eq!(
+            acc.on_scroll(25.0, 0.0, false, 1640, true, true),
+            Some(ScrollAction::Next)
+        );
+    }
 }

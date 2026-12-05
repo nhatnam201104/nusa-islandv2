@@ -160,3 +160,34 @@ test('tương thích với createFeatureRouter', () => {
     router.destroy();
     assert.equal(inst.latest(), null);
 });
+
+test('bảo toàn thông tin ngoại suy tiến độ và không rò rỉ title/artist Unicode dài', () => {
+    const {entries, log} = makeLog();
+    const inst = media.create({send: () => {}, log, settings: null});
+
+    const unicodeTitle = `🎵 ${'Tên Bài Rất Dài '.repeat(30)}`;
+    const unicodeArtist = `Nghệ Sĩ "Đặc Biệt" ${'ế'.repeat(40)}`;
+    inst.onMessage(sampleState({
+        title: unicodeTitle,
+        artist: unicodeArtist,
+        position_ms: 42_000,
+        at_ms: 9_000_000,
+        rate: 1.5,
+        can: null,
+    }));
+
+    const snap = inst.latest();
+    assert.equal(snap.title, unicodeTitle);
+    assert.equal(snap.artist, unicodeArtist);
+    assert.equal(snap.position_ms, 42_000);
+    assert.equal(snap.at_ms, 9_000_000);
+    assert.equal(snap.rate, 1.5);
+    assert.equal(snap.can, null);
+
+    const aboveDebug = entries.filter(([level]) => level !== 'debug');
+    assert.equal(aboveDebug.length, 0);
+    for (const [, msg] of entries) {
+        assert.equal(msg.includes('Tên Bài'), false);
+        assert.equal(msg.includes('Đặc Biệt'), false);
+    }
+});
