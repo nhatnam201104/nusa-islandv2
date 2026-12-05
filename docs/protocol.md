@@ -38,12 +38,40 @@ Kế hoạch: `docs/milestone-2-plan.md` Ghi chú T1 (`media.state`, `media.cont
 ### Extension → Rust (stdin — media)
 
 <!-- media:in -->
-Chưa có tin.
+
+| `t` | Trường | Ý nghĩa |
+|---|---|---|
+| `media.control` | `action: "play"\|"pause"\|"play_pause"\|"next"\|"prev"` | Điều khiển player chính hiện tại |
+| `media.control` | `action: "seek"`, `ms: number` (số nguyên không âm, ms tuyệt đối) | Tua đến vị trí `ms` |
+| `media.control` | `action: "shuffle"`, `on: bool` | Bật/tắt trộn bài |
+
+```json
+{"t":"media.control","action":"play_pause"}
+{"t":"media.control","action":"seek","ms":90000}
+{"t":"media.control","action":"shuffle","on":true}
+```
 
 ### Rust → extension (stdout — media)
 
 <!-- media:out -->
-Chưa có tin.
+
+| `t` | Trường | Ý nghĩa |
+|---|---|---|
+| `media.state` | `player: string\|null`, `status`, `title`, `artist`, `album`, `art`, `length_ms`, `position_ms`, `at_ms`, `rate`, `can`, `shuffle` | Trạng thái đầy đủ của player chính (hoặc `player: null` khi không có player) |
+
+- `status`: `"playing" \| "paused" \| "stopped"`.
+- `art`: đường dẫn tuyệt đối tới ảnh bìa (`string \| null`), `null` khi đang tải hoặc lỗi; gửi lại `media.state` khi ảnh tải xong.
+- `length_ms`: `number \| null` (`null` khi không rõ độ dài hoặc `<= 0`).
+- `at_ms`: mốc đồng hồ monotonic (`glib::monotonic_time() / 1000`, ms) lúc ghi nhận `position_ms`, để extension ngoại suy `position_ms + (now - at_ms) * rate` khi `status === "playing"`.
+- `can`: `{play, pause, next, prev, seek, shuffle}` (tất cả `bool`).
+
+```json
+{"t":"media.state","player":"firefox.instance_1_23","status":"playing","title":"…","artist":"…","album":"…","art":"/home/…/.cache/nusa-island/art/<sha256>","length_ms":215000,"position_ms":70000,"at_ms":123456789,"rate":1.0,"can":{"play":true,"pause":true,"next":true,"prev":true,"seek":true,"shuffle":false},"shuffle":false}
+```
+
+```json
+{"t":"media.state","player":null}
+```
 
 ---
 
