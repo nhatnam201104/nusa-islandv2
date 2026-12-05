@@ -1,0 +1,9 @@
+{
+  "uuid": "nusa-island@nhatnam201104.github.io",
+  "name": "Nusa Island",
+  "description": "Notch at the top edge of the primary monitor, drawn by a local Rust process that this extension launches and pins above the top bar.",
+  "shell-version": ["50"],
+  "session-modes": ["user"],
+  "settings-schema": "org.gnome.shell.extensions.nusa-island",
+  "url": "https://github.com/nhatnam201104/nusa-islandv2"
+}

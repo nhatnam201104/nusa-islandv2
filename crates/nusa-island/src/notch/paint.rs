@@ -23,6 +23,18 @@ const TABBAR_BORDER_WIDTH: f32 = 1.0;
 /// Dưới ngưỡng này thanh tab coi như đã ẩn.
 const MIN_VISIBLE_ALPHA: f64 = 0.001;
 
+/// Lớp nền trong suốt phủ cả surface, vẽ mọi khung.
+///
+/// Không có nó thì lúc notch ẩn cây render rỗng, GTK bỏ qua bước render và commit surface không
+/// kèm buffer: lần đầu thì Mutter không bao giờ map cửa sổ, về sau thì khung cuối của chuyển động
+/// thu gọn bị giữ lại trên màn hình. Broadway không lộ lỗi này, chỉ gnome-shell thật (T4) mới thấy.
+pub fn draw_clear_surface(snapshot: &gtk::Snapshot, width: f64, height: f64) {
+    snapshot.append_color(
+        &gdk::RGBA::TRANSPARENT,
+        &graphene::Rect::new(0.0, 0.0, width as f32, height as f32),
+    );
+}
+
 fn rgba(c: Rgba) -> gdk::RGBA {
     gdk::RGBA::new(c.r as f32, c.g as f32, c.b as f32, c.a as f32)
 }

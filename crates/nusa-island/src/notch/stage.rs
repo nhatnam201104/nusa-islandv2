@@ -70,6 +70,7 @@ mod imp {
         fn snapshot(&self, snapshot: &gtk::Snapshot) {
             let anim = self.anim.get();
             let outline = anim.outline.value();
+            paint::draw_clear_surface(snapshot, SURFACE_WIDTH, SURFACE_HEIGHT);
             paint::draw_outline(snapshot, &outline);
             paint::draw_tabbar(snapshot, &outline, anim.tab_alpha.value());
         }

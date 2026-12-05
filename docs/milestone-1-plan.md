@@ -28,7 +28,7 @@ Mỗi dòng một object JSON, có trường `"t"` (type). Bên nhận bỏ qua 
 
 | `t` | Trường | Ý nghĩa |
 |---|---|---|
-| `hello` | `proto: 1`, `monitor: {w,h,scale,refresh}` | Gửi ngay sau spawn. Rust trả `ready` |
+| `hello` | `proto: 1`, `monitor: {w,h,scale}` (không có tần số quét: Mutter 18 không cho JS đọc; Rust lấy từ `gdk::Monitor` nếu cần) | Gửi ngay sau spawn. Rust trả `ready` |
 | `open` / `close` / `toggle` | `reason: "hover"\|"click"\|"key"` | Lệnh mở/đóng |
 | `dock` | `w`, `h` hoặc `null` | Ghép vào thanh (viên nang) hoặc về dạng dính mép |
 | `visible` | `on: bool` | Layer bị ẩn (overview/fullscreen/khoá): Rust **dừng mọi animation/timer** |
@@ -71,12 +71,31 @@ Mỗi việc xong khi **lệnh kiểm** ở cột cuối chạy đạt.
 | T1 | Workspace Rust + `protocol.rs` (test trước: parse mọi `t`, dòng lỗi, trường thiếu) | `cargo test -p nusa-island protocol` |
 | T2 ✅ | `motion.rs` (thay spring của spike: ease-out đo từ video, xem dưới), `shape.rs` (đường viền notch + tai lõm, viên nang, gradient, dải kính), `metrics.rs`, test hình học và test bám đường cong video | `cargo test`, coverage ≥ 80% cho 3 module (đạt: metrics 100%, motion 98%, shape 100%) |
 | T3 ✅ | Cửa sổ trong suốt + `Stage` vẽ khung và thanh tab rỗng, input region theo hình đích (`gdk::Surface::set_input_region`), CSS ở mức trên `STYLE_PROVIDER_PRIORITY_USER`, bỏ class `background`. Logic trạng thái tách ra `model.rs` (thuần, có test): ẩn/thu gọn/mở rộng/viên nang, `glass` chỉ gửi khi đứng yên. Viên nang bo đủ 4 góc (`top_radius`, spike để vuông góc trên) | `tools/snapshot-broadway.sh`: chạy trên Broadway với theme người dùng, ảnh nền alpha = 0, chuỗi `state`/`glass` đúng. **Còn:** xem bằng mắt trong nested shell (vận tốc khi đổi đích giữa chừng) |
-| T4 | Extension: `clientProcess.js` (spawn `Meta.WaylandClient`, respawn có giới hạn, pipe JSON), `notchLayer.js` (layer trên `panelBox`, nhận actor ở `window-created`), teardown theo các bẫy trong README spike | Kịch bản headless: 0 CRITICAL, bật/tắt 20 lần không sót actor |
+| T4 ✅ | Extension: `clientProcess.js` (spawn `Meta.WaylandClient`, respawn có giới hạn, pipe JSON), `notchLayer.js` (layer trên `panelBox`, nhận actor ở `window-created`), teardown theo các bẫy trong README spike | Kịch bản headless: 0 CRITICAL, bật/tắt 20 lần không sót actor. `tests/headless/run.sh`, xem ghi chú T4 |
 | T5 | `visibility.js` (overview, fullscreen, khoá máy → gửi `visible`; **quyết định 10**: ẩn khi nhàn rỗi, hiện qua rào áp lực, bỏ qua khi giữ nút chuột/fullscreen/overview, thời gian chờ ẩn và cooldown; trả lời S14), `panelClock.js` (dời/trả `dateMenu`), `panelDock.js` (ghép thanh khi `hidetopbar` hiện, sửa lỗi spike: panel mở rộng phải dời theo thanh) | Kịch bản headless hai lượt: sạch và kèm `liquid-glass` + `hidetopbar` |
 | T6 | Kính: Rust chỉ gửi `glass` sau khi tween dừng, extension fade-in 120 ms, ẩn ngay khi bắt đầu animation | A/B 10 chu kỳ mở/đóng: CPU shell có kính ≤ không kính + 1 điểm |
 | T7 | Bộ đo: `measure-live.py` (CPU/GPU/RSS), khung rớt bằng `sysprof-cli` hoặc đo `presented` của stage trong chế độ debug của extension, vòng 100 chu kỳ đo RSS | Ghi số vào `docs/perf-baseline.md`, mọi ngưỡng ở `decisions.md` đạt |
 | T8 | `Makefile`: `build`, `install`, `uninstall`, `backup`, `restore`, `test` (cargo + headless). `uninstall` trả đồng hồ, gỡ khỏi `enabled-extensions`, xoá binary/schema | Trên máy này: install → đăng nhập lại → uninstall → không còn file nào, `enabled-extensions` như trước |
 | T9 | Checklist phiên thật (bản sản phẩm), ảnh duyệt ở eDP-1 144 Hz và DP-2 60 Hz | Toàn bộ mục checklist được đánh dấu |
+
+### Ghi chú T4: kịch bản headless
+
+`tests/headless/run.sh` chạy extension sản phẩm cùng harness `tests/headless/harness/` (UUID `nusa-island-test@…`, chỉ để test) trong gnome-shell headless tách sandbox, trỏ `client-path` vào `target/debug/nusa-island`. Harness kiểm bằng pick của Clutter và con trỏ ảo, ghi `report.json` và ảnh chụp. Script thoát khác 0 nếu có check hỏng, log có `CRITICAL`/`JS ERROR`/`JS WARNING`, hoặc tiến trình notch còn sống sau khi shell tắt.
+
+Kết quả 2026-12-05, 1920×1080@60, 16/16 check đạt cả hai lượt:
+
+| | Sạch | Theme MacTahoe + 6 extension của người dùng¹ |
+|---|---|---|
+| Bật → cửa sổ đã ghim (trung vị / max, 20 vòng) | 214 / 236 ms | 248 / 690 ms |
+| Tắt → không còn layer, cửa sổ, tiến trình | 33 / 36 ms | 32 / 594 ms |
+| `kill -9` → respawn và ghim lại | 1294 ms (trễ respawn 1 s) | 1387 ms |
+| Client gửi `ready` sau spawn | ~190 ms | ~190 ms |
+
+¹ `user-theme`, `dash-to-dock`, `blur-my-shell`, `liquid-glass`, `hidetopbar`, `compiz-alike-magic-lamp-effect`, kèm dconf thật của chúng.
+
+Hai lỗi chỉ lộ trong gnome-shell thật:
+- **Cửa sổ không bao giờ map.** Lúc ẩn, `Stage` không vẽ gì nên cây render rỗng, GTK bỏ qua render và commit surface không kèm buffer. Broadway vẫn chụp được nên T3 không thấy. Sửa: mọi khung đều vẽ một lớp trong suốt phủ cả surface (`paint::draw_clear_surface`). Cũng nhờ đó khung cuối của chuyển động thu gọn không bị giữ lại trên màn hình.
+- **Tắt một extension thì gnome-shell tạm tắt rồi bật lại mọi extension bật sau nó** (`_callExtensionDisable`), và thứ tự lúc khởi động theo thứ tự nạp thư mục chứ không theo `enabled-extensions`. Harness vì vậy giữ kịch bản qua `disable()`. Extension sản phẩm cũng bị tắt/bật kiểu này khi người dùng tắt một extension bật trước nó: vòng 20 lần ở trên chính là kiểm điều đó.
 
 ### Ghi chú T2: chuyển động theo video
 
@@ -95,7 +114,7 @@ Mỗi việc xong khi **lệnh kiểm** ở cột cuối chạy đạt.
 
 | Rủi ro | Giảm thiểu |
 |---|---|
-| Tiến trình Rust khởi động chậm hơn Python làm extension lỡ `window-created` | Extension đã nhận actor qua `owns_window` không phụ thuộc thời gian. Đo thời gian tới `ready` trong T4 |
+| Tiến trình Rust khởi động chậm hơn Python làm extension lỡ `window-created` | Extension đã nhận actor qua `owns_window` không phụ thuộc thời gian. Đo trong T4: `ready` ~190 ms sau spawn, cửa sổ ghim ~215 ms |
 | Sau khi đổi code extension phải đăng xuất mới nạp lại (Wayland) | Phát triển bằng nested `gnome-shell --devkit` và headless. Chỉ cài phiên thật ở T8/T9 |
 | `liquid-glass` truy cập `St.BoxLayout` đã huỷ khi đăng xuất (thấy trong log 16:30:58, tiến trình cũ) | Kiểm trong T5 xem việc dời `dateMenu` có góp phần không: so log đăng xuất khi có và không có extension |
 | Nền CPU shell ≈5–6% (extension khác + terminal) che mất chênh lệch nhỏ | Luôn đo A/B xen kẽ trong cùng phiên, không so với số cũ |
