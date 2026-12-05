@@ -5,7 +5,7 @@
 
 ## 1. Mục tiêu (Goal)
 
-Một notch chạy được hằng ngày trên phiên thật: ghim ở giữa mép trên màn hình chính, dời đồng hồ sang phải, mở/đóng bằng hover/click/phím tắt, ẩn khi overview/fullscreen/khoá máy, ghép vào top bar khi `hidetopbar` hiện thanh. Vùng mở rộng **chỉ có khung + thanh tab rỗng**, chưa có widget. Cài/gỡ/sao lưu bằng `make`.
+Một notch chạy được hằng ngày trên phiên thật: ghim ở giữa mép trên màn hình chính, dời đồng hồ sang phải, **ẩn hẳn khi nhàn rỗi và chỉ hiện khi đẩy chuột vào mép trên** (quyết định 10), mở rộng bằng click/phím tắt, ẩn khi overview/fullscreen/khoá máy, ghép vào top bar khi `hidetopbar` hiện thanh. Vùng mở rộng **chỉ có khung + thanh tab rỗng**, chưa có widget. Cài/gỡ/sao lưu bằng `make`.
 
 ## 2. Ngoài phạm vi
 
@@ -32,7 +32,7 @@ Mỗi dòng một object JSON, có trường `"t"` (type). Bên nhận bỏ qua 
 | `open` / `close` / `toggle` | `reason: "hover"\|"click"\|"key"` | Lệnh mở/đóng |
 | `dock` | `w`, `h` hoặc `null` | Ghép vào thanh (viên nang) hoặc về dạng dính mép |
 | `visible` | `on: bool` | Layer bị ẩn (overview/fullscreen/khoá): Rust **dừng mọi animation/timer** |
-| `pointer` | `inside: bool` | Extension báo chuột vào/ra vùng notch (hover có trễ do Rust quyết) |
+| `reveal` | `on: bool`, `reason: "edge"\|"panel"\|"key"` | Extension quyết định hiện/ẩn dạng thu gọn theo quyết định 10 (rào áp lực, chuột rời 1 s). Rust chỉ vẽ, không tự đoán hover |
 
 **Rust → extension (stdout)**
 
@@ -40,6 +40,7 @@ Mỗi dòng một object JSON, có trường `"t"` (type). Bên nhận bỏ qua 
 |---|---|---|
 | `ready` | `proto: 1`, `version` | Bắt tay xong |
 | `state` | `expanded: bool`, `view` | Đổi trạng thái (cho log và phép đo) |
+| `activity` | `on: bool` | Có/không có nhạc hoặc sự kiện cần hiện dạng thu gọn (từ Mốc 2) |
 | `glass` | `rect: [x,y,w,h,r]` hoặc `null` | Chỉ gửi khi panel **đã đứng yên** (S12) |
 | `log` | `level`, `msg` | Log về journal của shell (stderr vẫn có) |
 
@@ -70,7 +71,7 @@ Mỗi việc xong khi **lệnh kiểm** ở cột cuối chạy đạt.
 | T2 | `spring.rs`, `shape.rs` (đường viền notch + tai lõm, viên nang), `metrics.rs` port từ spike, test hình học | `cargo test`, coverage ≥ 80% cho 3 module |
 | T3 | Cửa sổ trong suốt + `Stage` vẽ khung và thanh tab rỗng, input region theo hình đích (`gdk::Surface::set_input_region`), CSS ở mức trên `STYLE_PROVIDER_PRIORITY_USER`, bỏ class `background` | Chạy tay `cargo run` trong nested shell, ảnh chụp không có nền theme |
 | T4 | Extension: `clientProcess.js` (spawn `Meta.WaylandClient`, respawn có giới hạn, pipe JSON), `notchLayer.js` (layer trên `panelBox`, nhận actor ở `window-created`), teardown theo các bẫy trong README spike | Kịch bản headless: 0 CRITICAL, bật/tắt 20 lần không sót actor |
-| T5 | `visibility.js` (overview, fullscreen, khoá máy → gửi `visible`), `panelClock.js` (dời/trả `dateMenu`), `panelDock.js` (ghép thanh khi `hidetopbar` hiện, sửa lỗi spike: panel mở rộng phải dời theo thanh) | Kịch bản headless hai lượt: sạch và kèm `liquid-glass` + `hidetopbar` |
+| T5 | `visibility.js` (overview, fullscreen, khoá máy → gửi `visible`; **quyết định 10**: ẩn khi nhàn rỗi, hiện qua rào áp lực, bỏ qua khi giữ nút chuột/fullscreen/overview, thời gian chờ ẩn và cooldown; trả lời S14), `panelClock.js` (dời/trả `dateMenu`), `panelDock.js` (ghép thanh khi `hidetopbar` hiện, sửa lỗi spike: panel mở rộng phải dời theo thanh) | Kịch bản headless hai lượt: sạch và kèm `liquid-glass` + `hidetopbar` |
 | T6 | Kính: Rust chỉ gửi `glass` sau khi spring dừng, extension fade-in 120 ms, ẩn ngay khi bắt đầu animation | A/B 10 chu kỳ mở/đóng: CPU shell có kính ≤ không kính + 1 điểm |
 | T7 | Bộ đo: `measure-live.py` (CPU/GPU/RSS), khung rớt bằng `sysprof-cli` hoặc đo `presented` của stage trong chế độ debug của extension, vòng 100 chu kỳ đo RSS | Ghi số vào `docs/perf-baseline.md`, mọi ngưỡng ở `decisions.md` đạt |
 | T8 | `Makefile`: `build`, `install`, `uninstall`, `backup`, `restore`, `test` (cargo + headless). `uninstall` trả đồng hồ, gỡ khỏi `enabled-extensions`, xoá binary/schema | Trên máy này: install → đăng nhập lại → uninstall → không còn file nào, `enabled-extensions` như trước |
@@ -87,4 +88,4 @@ Mỗi việc xong khi **lệnh kiểm** ở cột cuối chạy đạt.
 
 ## 8. Còn chờ người dùng (từ checklist spike, cần thao tác tay)
 
-Đồng hồ ở góc phải và trở về giữa khi tắt; click mở/đóng; click xuyên cạnh notch; overview; video fullscreen; Super+L; Alt-Tab/dock; `tiling-assistant`; `hidetopbar` gọi panel; thanh trượt xuống/lên; cắm/rút DP-2. Kết quả không chặn T0–T3 (phía Rust), nhưng chặn T4–T5 nếu có mục hỏng.
+Đồng hồ ở góc phải và trở về giữa khi tắt; click mở/đóng; (sau T5) lướt chuột qua mép trên không làm notch hiện, kéo cửa sổ lên mép không làm notch hiện; click xuyên cạnh notch; overview; video fullscreen; Super+L; Alt-Tab/dock; `tiling-assistant`; `hidetopbar` gọi panel; thanh trượt xuống/lên; cắm/rút DP-2. Kết quả không chặn T0–T3 (phía Rust), nhưng chặn T4–T5 nếu có mục hỏng.
