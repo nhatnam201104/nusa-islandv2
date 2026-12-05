@@ -16,8 +16,14 @@ const SHOT_HEIGHT = 240;
 const FLIP_POLL_MS = 2;
 const FLIP_TIMEOUT_MS = 1000;
 const RESPAWN_WAIT_MS = 8000;
-// Toạ độ trong surface 480x160 của client (khớp với client.py).
-const SURFACE_WIDTH = 480;
+const PANEL_SLIDE_MS = 250; // cùng cỡ animation-time-autohide của hidetopbar
+const CLICK_GAP_US = 30000;
+const DEVICE_READY_MS = 300;
+const PRESSURE_PUSHES = 20;
+const PRESSURE_STEP_PX = 15;
+const PRESSURE_GAP_MS = 16;
+// Toạ độ trong surface 1100x420 của client (khớp với nook/metrics.py).
+const SURFACE_WIDTH = 1100;
 const PILL_POINT = {dx: SURFACE_WIDTH / 2, dy: 18};
 const TRANSPARENT_POINT = {dx: 40, dy: 100}; // ngoài notch thu gọn, trong notch mở rộng
 
@@ -90,10 +96,91 @@ export class Scenario {
         this._latency.collapse = await this._measurePickFlip(TRANSPARENT_POINT, false);
         await this._probe('10-collapsed');
 
+        await this._probePanelDock();
+
         await this._crashClientAndWaitRespawn();
         await this._probe('11-after-client-crash');
 
         await this._probeTeardown();
+    }
+
+    // Mô phỏng hidetopbar: gắn lại panelBox (removeChrome + addChrome đưa nó lên đỉnh uiGroup), trượt
+    // thanh lên/xuống bằng panelBox.y, rồi click thật bằng con trỏ ảo vào notch đã dịch theo thanh.
+    async _probePanelDock() {
+        const {layoutManager} = Main;
+        const panelBox = layoutManager.panelBox;
+        layoutManager.removeChrome(panelBox);
+        layoutManager.addChrome(panelBox, {affectsStruts: true, trackFullscreen: true});
+        await this._probe('12-panel-readded');
+
+        await this._slidePanel(-panelBox.height);
+        panelBox.hide();
+        await this._probe('13-panel-hidden');
+
+        // Như người dùng thật: đưa chuột lên mép trên và đẩy vào barrier của hidetopbar. Nếu không có
+        // hidetopbar (hoặc barrier không chạy trong headless) thì tự trượt thanh xuống như hidetopbar làm.
+        const pointer = await this._createPointer();
+        const [pillX] = this._pillCenter();
+        pointer.notify_absolute_motion(GLib.get_monotonic_time(), pillX, 1);
+        for (let i = 0; i < PRESSURE_PUSHES; i++) {
+            pointer.notify_relative_motion(GLib.get_monotonic_time(), 0, -PRESSURE_STEP_PX);
+            await this._sleep(PRESSURE_GAP_MS);
+        }
+        await this._sleep(PANEL_SLIDE_MS * 2);
+        this._latency.panelRevealedBy = panelBox.visible && panelBox.y === 0 ? 'pointer-pressure' : 'manual-slide';
+        if (this._latency.panelRevealedBy === 'manual-slide') {
+            panelBox.show();
+            await this._slidePanel(0);
+        }
+        await this._probe('14-panel-shown');
+
+        this._latency.dockedClick = await this._clickPillAndMeasure(pointer);
+        await this._probe('15-docked-expanded-by-click');
+        this._session.send('collapse');
+        await this._measurePickFlip(TRANSPARENT_POINT, false);
+        await this._probe('16-docked-collapsed');
+        pointer.notify_absolute_motion(GLib.get_monotonic_time(), pillX, Main.layoutManager.primaryMonitor.height / 2);
+    }
+
+    _slidePanel(y) {
+        return new Promise(resolve => {
+            Main.layoutManager.panelBox.ease({
+                y,
+                duration: PANEL_SLIDE_MS,
+                mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+                onComplete: () => resolve(),
+            });
+        });
+    }
+
+    async _createPointer() {
+        const seat = Clutter.get_default_backend().get_default_seat();
+        const pointer = seat.create_virtual_device(Clutter.InputDeviceType.POINTER_DEVICE);
+        // Thiết bị ảo được thêm bất đồng bộ trên luồng input: sự kiện gửi ngay sau khi tạo có thể bị rơi.
+        await this._sleep(DEVICE_READY_MS);
+        return pointer;
+    }
+
+    // Click qua đường input thật (thiết bị ảo → Mutter → Wayland → client) vào tâm viên notch đang hiện,
+    // ở vị trí đã dịch theo thanh. Client đổi sang expanded thì input region nở ra, nên đo bằng pick.
+    async _clickPillAndMeasure(pointer) {
+        const [x, y] = this._pillCenter();
+        const now = () => GLib.get_monotonic_time();
+        pointer.notify_absolute_motion(now(), x, y);
+        await this._sleep(CLICK_GAP_US / 1000);
+        const modeAtClick = this._session.dock.mode;
+        pointer.notify_button(now(), Clutter.BUTTON_PRIMARY, Clutter.ButtonState.PRESSED);
+        await this._sleep(CLICK_GAP_US / 1000);
+        pointer.notify_button(now(), Clutter.BUTTON_PRIMARY, Clutter.ButtonState.RELEASED);
+        const result = await this._measurePickFlip(TRANSPARENT_POINT, true);
+        return {...result, clickAt: [Math.round(x), Math.round(y)], modeAtClick};
+    }
+
+    _pillCenter() {
+        const rect = this._session.window.get_frame_rect();
+        const layer = this._session.layer;
+        const height = this._session.dock.size?.height ?? PILL_POINT.dy * 2;
+        return [rect.x + PILL_POINT.dx + layer.translation_x, rect.y + layer.translation_y + height / 2];
     }
 
     async _crashClientAndWaitRespawn() {
@@ -219,6 +306,9 @@ export class Scenario {
             actorInLayer: actor?.get_parent() === this._session.layer,
             layerAbovePanel: this._isLayerAbovePanel(),
             layerVisible: this._session.layer.visible,
+            dockMode: this._session.dock?.mode ?? null,
+            layerTranslation: [this._session.layer.translation_x, this._session.layer.translation_y],
+            panelY: Main.layoutManager.panelBox.y,
             hideReasons: this._session.hideReasons,
             panelVisible: Main.layoutManager.panelBox.visible,
             pickPill: this._pickAt(PILL_POINT),

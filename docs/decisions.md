@@ -13,6 +13,8 @@ Môi trường đích: Ubuntu 26.04, GNOME Shell 50.1 (Mutter 18, Wayland). Lapt
 | 5 | Phân phối | Chỉ cài cục bộ, không phát hành lên extensions.gnome.org. Phải cài lại được trên máy khác: `make install` / `make uninstall` / `make backup` / `make restore` |
 | 6 | Cấu trúc tiến trình | Giao diện + dịch vụ nền **gộp chung một tiến trình Rust**. Extension spawn tiến trình này bằng `Meta.WaylandClient.new_subprocess` (kết quả S10) và khởi động lại khi crash |
 | 7 | Overview | Notch **ẩn** khi overview mở |
+| 8 | Giao diện | Bố cục, kích thước, vị trí và chuyển động **theo video tham khảo** `docs/notchnook-pro-20261104.mp4`, kể cả thanh tab nổi. Quy đổi 1 pt Mac = 1 px GNOME. Chữ, icon, ảnh và dữ liệu tự làm. Số đo: `spikes/notch-window/extension/nook/metrics.py` |
+| 9 | Kính ở đáy notch | **Blur + gradient**: extension đặt `Shell.BlurEffect` sau dải kính, client tô gradient đen → mờ. Thay quyết định A7a (loại kính) trong tài liệu 02. **Ràng buộc từ S12:** kính chỉ hiện khi panel đã đứng yên (fade-in ngắn sau khi spring dừng), không dời dải blur theo từng khung animation |
 
 ## Lộ trình
 
@@ -27,6 +29,8 @@ Môi trường đích: Ubuntu 26.04, GNOME Shell 50.1 (Mutter 18, Wayland). Lapt
 
 ## Ngân sách hiệu năng (Mốc 1, hàng rào hồi quy cho mọi mốc sau)
 
+Nền đo trên phiên thật 2026-12-05 (spike tắt, các extension của người dùng vẫn bật, terminal đang mở): gnome-shell **≈ 5–6% CPU**, không phải 0,4% như lúc đo ở tài liệu 02. Mọi phép đo phải A/B cùng lúc (bật/tắt Proj trong cùng một phiên), không so với số nền cũ. Công cụ: `spikes/notch-window/measure-live.py` (CPU từ `/proc/<pid>/stat`, GPU từ DRM fdinfo `drm-engine-render`, không cần root).
+
 | Chỉ số | Ngưỡng |
 |---|---|
 | CPU gnome-shell lúc notch đóng, nhàn rỗi (mẫu 60 s) | tăng ≤ +0,3 điểm % so với nền |
@@ -35,6 +39,7 @@ Môi trường đích: Ubuntu 26.04, GNOME Shell 50.1 (Mutter 18, Wayland). Lapt
 | RSS gnome-shell tăng thêm | ≤ 15 MiB sau 100 chu kỳ, không tăng dần |
 | Bật/tắt extension 20 lần | không sót actor, signal, timer |
 | Tiến trình Rust nhàn rỗi | ≤ 0,5% CPU, chỉ vẽ lại khi có damage |
+| Đang phát nhạc, notch thu gọn (sóng nhạc chạy) | gnome-shell tăng ≤ +1,0 điểm %, tiến trình Rust ≤ 1,0% CPU. Không có nhạc thì sóng nhạc dừng hẳn, không timer |
 
 ## Spike
 
@@ -42,4 +47,5 @@ Môi trường đích: Ubuntu 26.04, GNOME Shell 50.1 (Mutter 18, Wayland). Lapt
 |---|---|---|
 | S10 | Ghim cửa sổ client lên trên top bar, ẩn khỏi overview/Alt-Tab, giữ vị trí khi restack | ✅ Headless đạt (layer riêng trên `panelBox`). Chờ checklist phiên thật, xem [`spikes/notch-window`](../spikes/notch-window/README.md) |
 | S11 | Click xuyên vùng trong suốt bằng input region của GTK4 | ✅ Headless đạt: đổi input region trong 1 khung. Chờ phiên thật |
-| S12 | Chi phí GPU và xung đột với `liquid-glass` / `blur-my-shell` | Chưa làm |
+| S12 | Chi phí GPU và xung đột với `liquid-glass` / `blur-my-shell` | ✅ Phiên thật: kính **đứng yên không tốn gì đo được** (GPU shell ≈0,4% có hay không có kính). **Khi animation**, 10 chu kỳ mở/đóng trong 16 s: CPU shell 41% có kính so với 29% không kính (+12 điểm), GPU dao động 22–39%. Nguyên nhân: JS dời 4 dải blur mỗi khung và Mutter blur lại. Hệ quả: ràng buộc ở quyết định 9. Không thấy `liquid-glass`/`blur-my-shell` phủ lên notch |
+| S13 | Vì sao CPU gnome-shell tăng khi spike chạy (3,0–3,2% so với nền) | ✅ Phiên thật: do **sóng nhạc giả ở dạng thu gọn vẽ lại 8 lần/giây** (+1,7 điểm CPU shell, client 1,57%). Tắt sóng nhạc: shell +0,14 điểm so với không có spike, client 0,03%, tức là **vỏ notch đạt ngân sách** |

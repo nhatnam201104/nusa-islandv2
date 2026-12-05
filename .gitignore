@@ -10,6 +10,9 @@ __pycache__/
 spikes/**/out/
 spikes/**/out-*/
 
+# Video sản phẩm gốc dùng làm tham khảo: không đưa vào repo (clean-room)
+docs/*.mp4
+
 # Editor / OS
 .vscode/
 .idea/

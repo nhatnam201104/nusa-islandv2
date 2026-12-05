@@ -8,6 +8,10 @@
 #
 # Dùng: ./run-headless.sh [thư-mục-kết-quả]   (mặc định ./out)
 #       NUSA_REFRESH=60 ./run-headless.sh      (đổi tần số màn hình ảo)
+#       NUSA_EXTRA_UUIDS="a@x b@y" NUSA_DCONF_FILE=f.ini ./run-headless.sh
+#           (bật thêm extension đã cài của người dùng trong sandbox, nạp cài đặt dconf của chúng từ file)
+#       NUSA_USER_GTK=1 ./run-headless.sh        (dùng theme GTK4 của người dùng: ~/.config/gtk-4.0, chỉ đọc)
+#       NUSA_SPIKE_DEMO=1 ./run-headless.sh out-demo   (chụp các khung demo thiết kế thay cho kịch bản S10/S11)
 set -euo pipefail
 
 readonly HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -16,6 +20,9 @@ readonly OUT="$(realpath -m "${1:-$HERE/out}")"
 readonly REFRESH="${NUSA_REFRESH:-144}"
 readonly TIMEOUT_S="${NUSA_TIMEOUT:-120}"
 readonly WAYLAND_NAME="nusa-spike-$$"
+readonly EXTRA_UUIDS="${NUSA_EXTRA_UUIDS:-}"
+readonly DCONF_FILE="${NUSA_DCONF_FILE:-}"
+readonly USER_EXT_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/gnome-shell/extensions"
 
 SANDBOX="$(mktemp -d /tmp/nusa-spike.XXXXXX)"
 readonly SANDBOX
@@ -31,10 +38,32 @@ mkdir -p "$SANDBOX"/{config,cache,state,runtime,data/gnome-shell/extensions} "$O
 chmod 700 "$SANDBOX/runtime"
 rm -f "$OUT"/*.png "$OUT"/report.json "$OUT"/shell.log
 ln -s "$HERE/extension" "$SANDBOX/data/gnome-shell/extensions/$UUID"
+for extra in $EXTRA_UUIDS; do
+    if [[ ! -d "$USER_EXT_DIR/$extra" ]]; then
+        echo "error: extension $extra not installed in $USER_EXT_DIR" >&2
+        exit 1
+    fi
+    ln -s "$USER_EXT_DIR/$extra" "$SANDBOX/data/gnome-shell/extensions/$extra"
+done
+if [[ -n "${NUSA_USER_GTK:-}" ]]; then
+    readonly USER_GTK_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/gtk-4.0"
+    if [[ ! -d "$USER_GTK_DIR" ]]; then
+        echo "error: NUSA_USER_GTK set but $USER_GTK_DIR does not exist" >&2
+        exit 1
+    fi
+    ln -s "$USER_GTK_DIR" "$SANDBOX/config/gtk-4.0"
+fi
+if [[ -n "$DCONF_FILE" && ! -f "$DCONF_FILE" ]]; then
+    echo "error: NUSA_DCONF_FILE=$DCONF_FILE not found" >&2
+    exit 1
+fi
 
 # Phần chạy bên trong session bus riêng (dbus-run-session).
 inner() {
-    gsettings set org.gnome.shell enabled-extensions "['$UUID']"
+    local uuids="'$UUID'"
+    for extra in $EXTRA_UUIDS; do uuids="'$extra', $uuids"; done
+    gsettings set org.gnome.shell enabled-extensions "[$uuids]"
+    if [[ -n "$DCONF_FILE" ]]; then dconf load / <"$DCONF_FILE"; fi
     gsettings set org.gnome.shell welcome-dialog-last-shown-version '999'
 
     gnome-shell --headless --no-x11 \
@@ -56,7 +85,7 @@ inner() {
 }
 
 export -f inner
-export UUID OUT REFRESH TIMEOUT_S WAYLAND_NAME
+export UUID OUT REFRESH TIMEOUT_S WAYLAND_NAME EXTRA_UUIDS DCONF_FILE
 
 env -u DISPLAY -u WAYLAND_DISPLAY -u WAYLAND_SOCKET \
     XDG_CONFIG_HOME="$SANDBOX/config" \

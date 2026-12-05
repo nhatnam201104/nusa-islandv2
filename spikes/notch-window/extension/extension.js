@@ -11,6 +11,7 @@ import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 
 import {ClockMover} from './clock.js';
 import {NotchSession} from './notch.js';
+import {DemoScenario} from './demoScenario.js';
 import {Scenario} from './scenario.js';
 
 const TAG = '[nusa-spike]';
@@ -24,6 +25,11 @@ export default class NotchWindowSpike extends Extension {
         this._session = new NotchSession({clientPath, log});
 
         const outDir = GLib.getenv('NUSA_SPIKE_OUT');
+        if (outDir && GLib.getenv('NUSA_SPIKE_DEMO')) {
+            this._scenario = new DemoScenario(this._session, {outDir, log});
+            this._scenario.run();
+            return;
+        }
         if (outDir) {
             this._scenario = new Scenario(this._session, {outDir, clientPath, log});
             this._scenario.run();
