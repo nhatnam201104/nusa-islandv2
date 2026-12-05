@@ -1,0 +1,260 @@
+# Kế hoạch Nền chung: khung để Mốc 2–5 làm song song
+
+> Ngày lập: 2026-12-05. Đầu vào: `docs/decisions.md`, `docs/milestone-1-plan.md`, code Mốc 1, các màn mẫu trong `spikes/notch-window/extension/nook/views/`.
+> Người nhận việc chưa biết gì về dự án thì làm **T0 trước**, không bỏ qua. Mọi việc khác giả định đã qua T0.
+
+## 1. Mục tiêu (Goal)
+
+Sau mốc này, ba người (hoặc ba agent) làm **Mốc 2 Media, Mốc 3 Hệ thống/OSD, Mốc 4 Clipboard cùng lúc**, mỗi người trong thư mục của mình, merge vào `main` mà không xung đột và không phải sửa code chung. Mốc 5 Lock screen bắt đầu được khi Mốc 2 xong.
+
+Cụ thể, mốc này dựng **khung rỗng nhưng chạy thật** cho những thứ mọi mốc sau đều cần:
+- Giao thức chia theo feature (tiền tố `media.`, `system.`, `clip.`), mỗi feature một file riêng ở cả hai phía.
+- Chỗ dành sẵn cho từng feature (module Rust, module extension, ô trên màn home, mục trong danh sách đăng ký), để không ai phải chèn dòng vào cùng một chỗ.
+- `activity` chạy hết đường: Rust báo có nhạc/sự kiện → extension tự hiện dạng thu gọn (quyết định 10e), theo luật mới nhất thắng, hết thì trả về activity còn sống trước đó (Q3).
+- Panel mở rộng chứa được widget GTK thật: nội dung từng màn, chuyển màn có cross-fade, thanh tab có icon.
+- Feature `demo` (chỉ bản debug) để kiểm cả khung trong headless mà chưa cần dữ liệu thật.
+- Script kiểm phạm vi: nhánh của feature nào chỉ được sửa file của feature đó.
+
+## 2. Ngoài phạm vi
+
+Dữ liệu thật (MPRIS, PipeWire, UPower, BlueZ, clipboard, SQLite), chặn OSD gốc của GNOME, lock screen và việc đổi `session-modes`, nội dung thật của các màn. Những thứ đó thuộc Mốc 2–5. Mốc này chỉ có dữ liệu giả của feature `demo`.
+
+## 3. Điều kiện bắt đầu
+
+| # | Điều kiện | Vì sao |
+|---|---|---|
+| B1 ✅ | Mốc 1 đóng tạm (2026-12-05, chủ dự án chốt): code T0–T8 xong, bộ đo T7 (`make perf`) có, `docs/perf-baseline.md` có số nền lần 2 (5/8 ngưỡng đạt). Việc kiểm còn treo ở §9 của `milestone-1-plan.md`, làm sau khi xong các mốc | T11 của mốc này A/B trong cùng phiên với bản không có khung (commit Mốc 1), nên không cần số nền đạt hết, chỉ cần bộ đo chạy được. Ngưỡng nào Mốc 1 đang hỏng thì T11 chỉ so chênh lệch, không đòi đạt tuyệt đối |
+| B2 ✅ | Các câu hỏi ở §4 đã được chủ dự án chốt (2026-12-05) | Đổi sau khi Mốc 2–4 đã bắt đầu thì ba nhánh cùng phải sửa |
+
+`tools/perf/` và `tests/tools/` là bộ đo của T7 Mốc 1, đã commit. Không đổi hành vi của chúng khi làm mốc này.
+
+## 4. Các điểm phải chốt trước khi code
+
+| # | Câu hỏi | Đề xuất | Lý do |
+|---|---|---|---|
+| Q1 | Đặt tên tin của feature | ✅ Đã chốt (2026-12-05). **`<feature>.<tên>`**, ví dụ `media.state`, `system.osd`, `clip.add`. Tin Mốc 1 giữ nguyên tên (`hello`, `open`…), coi là feature `core`. `PROTO_VERSION` giữ 1: thêm tin là thay đổi cộng thêm, extension và binary luôn được cài cùng nhau (T8 Mốc 1). Chỉ tăng khi đổi nghĩa tin cũ | Nhìn tiền tố là biết chuyển cho ai, không cần bảng tra chung. Hai bên đã bỏ qua tin lạ và ghi log, nên tin mới không làm hỏng bản cũ |
+| Q2 | Dịch vụ nền trong Rust chạy ở đâu | ✅ Đã chốt (2026-12-05). **Trên main loop GLib**, dùng `gio` (D-Bus proxy, file monitor, timeout) đã có trong cây phụ thuộc. Không tokio, không thread riêng. Việc chặn (SQLite ở Mốc 4) dùng `gio::spawn_blocking` rồi trả kết quả về main loop | `main.rs` đã đọc stdin trên main loop, không thread. Thêm runtime async thứ hai là thêm wakeup và thêm chỗ sai. Ngân sách: tiến trình Rust nhàn rỗi ≤ 0,5% CPU |
+| Q3 | Ưu tiên ở dạng thu gọn | ✅ Đã chốt (2026-12-05). **Mới nhất luôn thắng, dạng ngăn xếp.** Activity có hai loại: **kéo dài** (nhạc đang phát, không hạn) và **ngắn** (OSD volume, có hạn giờ), nhưng không có thứ tự ưu tiên giữa feature hay giữa loại: activity bật **gần nhất** giữ dạng thu gọn. Nó tắt hoặc hết hạn thì trả về activity **còn sống** bật gần nhất trước đó (nhạc hiện lại sau OSD). Chỉ chuyển từ tắt sang bật mới tính là "mới"; gửi lại `on` khi đang bật không đổi thứ tự. Hết mọi activity thì ẩn sau `hide-delay` (1 s), không ẩn ngay | Chủ dự án chọn "mới nhất thắng" thay cho thứ tự Media > Hệ thống > Clipboard. `hide-delay` tránh notch nháy khi chuyển bài (nhạc tắt rồi bật trong vài trăm ms) |
+| Q4 | Thanh tab hiện tab nào | ✅ Đã chốt (2026-12-05). **Đủ 7 tab như video**, thứ tự cố định: Chính (`home`), Nhạc (`music`), Lịch (`calendar`), Khay (`tray`), Nhắc chữ (`prompter`), Trợ lý (`ai`), Lệnh (`files`). Tab có màn do feature đã đăng ký cấp thì bấm được; tab chưa có màn thì **mờ, không nhận bấm**. Bề rộng cố định 242 px (`TABBAR_WIDTH`). Tab `demo` (chỉ khi Q5 bật) nối thêm sau cùng, thanh tab rộng thêm một `TABBAR_ICON_STEP` | Giữ đúng bố cục video (quyết định 8). Lúc chốt, từ Mốc 2 tới Mốc 5 chỉ Chính và Nhạc có màn; Lịch, Khay, Nhắc chữ, Trợ lý, Lệnh chờ 6+ |
+| Q5 | Feature `demo` có trong bản cài không | ✅ Đã chốt (2026-12-05). **Không.** Chỉ biên dịch khi `debug_assertions` và chỉ bật khi biến môi trường `NUSA_DEMO=1` | Bản cài (`make install`, release) không chứa đường điều khiển giả |
+
+## 5. Cấu trúc đích
+
+Chỉ liệt kê file mới hoặc đổi. File Mốc 1 không có ở đây thì giữ nguyên.
+
+```
+crates/nusa-island/src/
+  protocol/mod.rs            parse_line: đọc `t`, tách tiền tố, chuyển cho core hoặc feature (T1)
+  protocol/core.rs           tin Mốc 1, chuyển nguyên từ protocol.rs (T1)
+  activity.rs                ActivityBoard: thuần, có test (T3)
+  tabs.rs                    danh sách tab theo feature đã đăng ký, tab_for_view: thuần (T6)
+  feature/mod.rs             FeatureId, trait Feature, danh sách đăng ký (T2)
+  feature/host.rs            nối feature với Controller: tin vào/ra, activity, view (T2)
+  feature/media/mod.rs       chỗ dành sẵn cho Mốc 2: rỗng, biên dịch được (T2)
+  feature/system/mod.rs      chỗ dành sẵn cho Mốc 3 (T2)
+  feature/clipboard/mod.rs   chỗ dành sẵn cho Mốc 4 (T2)
+  feature/demo/              chỉ bản debug + NUSA_DEMO=1 (T9)
+  notch/content.rs           chứa widget nội dung, cross-fade, cắt theo hình notch (T5)
+  notch/collapsed.rs         dạng thu gọn: vùng trái và vùng phải cho feature đang giữ activity (T5)
+  notch/tabbar.rs            thanh tab có icon, bấm để chuyển màn (T6)
+  notch/home.rs              màn home chia 5 ô có chủ (T7)
+extension/
+  features/index.js          danh sách feature, đủ 4 dòng dành sẵn (T8)
+  features/{media,system,clipboard,lockscreen}.js   stub rỗng (T8)
+tests/unit/                  thêm test activity cho revealPolicy (T4), test router (T8)
+tests/headless/harness/
+  foundationSteps.js         kịch bản headless của mốc này (T9)
+  {media,system,clipboard,lockscreen}Steps.js       stub, mỗi file export danh sách rỗng (T9)
+tools/feature-scope.sh       kiểm nhánh feature chỉ sửa file của mình (T10)
+tools/feature-scope.txt      bảng feature → đường dẫn được phép (T10)
+docs/protocol.md             giao thức, chuyển từ milestone-1-plan §4, mỗi feature một mục (T1)
+docs/adding-a-feature.md     hướng dẫn thêm feature, viết sau khi khung xong (T11)
+```
+
+Quy ước chia file theo feature: mỗi feature Rust có `mod.rs` (đăng ký), `protocol.rs` (tin vào/ra), `state.rs` (thuần, có test), `service.rs` (gio), `view.rs` (GTK). Mốc này chỉ tạo `mod.rs`; mốc sau tạo các file còn lại **trong thư mục của mình**.
+
+## 6. Danh sách việc (thứ tự thực hiện)
+
+Mỗi việc xong khi **lệnh kiểm** ở cột cuối chạy đạt. Mỗi việc một commit, tiêu đề `feat: Tn <mô tả>` (xem `git log`). Xong việc nào thì đánh ✅ vào bảng này và viết "Ghi chú Tn" ở §7 với số đo thật, như `milestone-1-plan.md` đã làm.
+
+| # | Việc | Lệnh kiểm |
+|---|---|---|
+| T0 | **Khám phá dự án** (người mới, xem §7 Ghi chú T0): cài công cụ, đọc tài liệu theo thứ tự, chạy mọi bộ test, chạy notch trên Broadway và headless, trả lời 10 câu hỏi tự kiểm | `make test` đạt trên máy mình. `tools/snapshot-broadway.sh` ra ảnh. Trả lời đúng 10 câu, chủ dự án duyệt |
+| T1 | Tách giao thức: `protocol.rs` → `protocol/{mod.rs,core.rs}`. `parse_line` đọc `t` trước, có dấu chấm thì chuyển cho parser của feature, không có thì cho `core`. `Inbound` có sẵn variant `Media`, `System`, `Clipboard` bọc enum **rỗng** của từng feature (chưa có tin nào). Chuyển §4 của `milestone-1-plan.md` sang `docs/protocol.md`, mỗi feature một mục trống sẵn, §4 cũ chỉ còn một dòng trỏ sang. Test trước: mọi test protocol Mốc 1 chạy **không sửa**; `media.x` → lỗi có nhắc feature `media`; `abc.x` (tiền tố lạ) → lỗi; `t` rỗng, `t` chỉ có dấu chấm → lỗi | `cargo test -p nusa-island protocol`, coverage `protocol/` ≥ 90% (`tools/coverage.sh`) |
+| T2 | Khung feature Rust: `feature/mod.rs` (`FeatureId`, trait `Feature`, `registry()` trả đủ Media/System/Clipboard), `feature/host.rs` (nhận `Inbound` của feature → gọi đúng feature; gom tin ra; báo activity; gọi `set_visible` khi layer ẩn/hiện), 3 module dành sẵn là stub không làm gì. Hợp đồng ở §7 Ghi chú T2. `Controller` (`app.rs`) gọi host, không gọi thẳng feature nào | `cargo test`: test host với một feature giả trong test (nhận tin đúng feature, `set_visible(false)` tới mọi feature, feature lỗi không làm hỏng feature khác). `cargo clippy -- -D warnings` |
+| T3 | `activity.rs`: `ActivityBoard` thuần theo luật Q3. Nhận `now_ms` từ ngoài, không tự đọc đồng hồ. Trả `(board mới, thay đổi)`: có/không activity, ai đang giữ dạng thu gọn, hạn gần nhất cần hẹn giờ. `Model` chỉ gửi `Outbound::Activity` **khi đổi**. `Controller` hẹn **một** `timeout_add_local_once` tới hạn gần nhất, không có loại ngắn thì không có timer nào | `cargo test activity`, coverage ≥ 95%. Có test: ngắn đè dài rồi trả lại; dài mới đè ngắn đang còn hạn, tắt dài mới thì ngắn còn hạn hiện lại; hai loại dài, mới hơn thắng, tắt thì trả cái cũ; gửi lại `on` khi đang bật không đổi thứ tự; activity giữa ngăn xếp tắt thì người giữ không đổi; gỡ khi không có; hết hạn đúng ms; không gửi `activity` lặp |
+| T4 | Activity phía extension: `revealPolicy.js` thêm sự kiện `activity` và lý do `activity` (thêm `Activity` vào `RevealReason` bên Rust). Luật ở §7 Ghi chú T4. `session.js` chuyển tin `activity` vào `RevealController` (hiện đang bỏ qua ở nhánh `case 'activity'`) | `node --test tests/unit`: ≥ 8 test mới theo đúng các dòng luật ở Ghi chú T4, 13 test cũ không sửa |
+| T5 | Nội dung trong panel: `Stage` chứa widget con. `notch/content.rs`: mỗi màn một `gtk::Fixed` đúng kích thước `View::size()`, dựng lười ở lần mở đầu, toạ độ tính từ mép trái thân panel (như spike). Chuyển màn: màn cũ mờ đi `CONTENT_FADE_OUT_S`, màn mới mờ vào `CONTENT_FADE_IN_S`, bắt đầu khi màn cũ đi được nửa đường (`metrics.rs`). Nội dung bị cắt theo hình notch đang co giãn, không lòi ra ngoài. `notch/collapsed.rs`: hai vùng trái/phải cho feature giữ activity, đổi chủ thì cross-fade. Màn không hiện thì không có widget trong cây vẽ và feature nhận `set_active(false)` | `tools/snapshot-broadway.sh` với kịch bản demo: ảnh dừng ở từng màn đúng vị trí, ảnh giữa chuyển động không có nội dung ngoài viền. Đứng yên 8 s: 0 khung (đếm như Ghi chú T6 Mốc 1) |
+| T6 | Thanh tab: `tabs.rs` (thuần) giữ danh sách 7 tab cố định theo Q4, đánh dấu tab nào bấm được theo màn mà feature đã đăng ký cấp; `tab_for_view` (`music-output` thuộc tab `music`, như `tabbar.py` của spike). `notch/tabbar.rs` vẽ icon (icon và chữ tự chọn, không lấy của bản gốc), tab đang chọn là viên sáng có chữ, tab chưa có màn thì mờ. `Model::select(view)` là chuyển trạng thái mới, trả tin `state`. `tabbar_rect` và vùng nhận click tính theo bề rộng thật | `cargo test tabs model`: 7 tab đúng thứ tự, tab chưa có màn không bấm được. Headless: bấm tab demo → `state` đổi đúng `view`; bấm tab mờ → `state` không đổi; vùng click khớp thanh tab (242 px, thêm một bước khi có demo) |
+| T7 | Màn home chia ô: `notch/home.rs` dựng 1050 × 146 với 4 vạch chia ở x = 224, 483, 654, 825 (đo từ video, xem `views/home.py`). Năm ô có chủ cố định: `Media` (Mốc 2), `Timer` (6+), `Mixer` (Mốc 3), `Meters` (Mốc 3), `Week` (6+). API `set_slot(slot, widget)`. Ô chưa có chủ để trống, vạch chia vẫn vẽ (giữ bố cục video, không co giãn lại) | Broadway: demo điền đủ 5 ô bằng khối màu → ảnh khớp toạ độ ô ±1 px; demo điền 1 ô → 4 ô còn lại trống |
+| T8 | Khung feature extension: `extension/features/index.js` liệt kê sẵn 4 feature, mỗi feature một file stub theo hợp đồng ở §7 Ghi chú T8. `session.js` chuyển tin có tiền tố cho đúng feature, gọi `onClientReady()` khi tiến trình (re)start, `destroy()` theo thứ tự ngược lúc tạo. Lỗi trong một feature được bắt và ghi log, không làm hỏng feature khác hay session. Router tách ra hàm thuần để test bằng node | `node --test tests/unit` (router: đúng feature, tiền tố lạ → log, feature ném lỗi → các feature khác vẫn nhận tin). `tests/headless/run.sh`: bật/tắt 20 lần, 0 CRITICAL, không sót actor/signal/timer |
+| T9 | Feature `demo` + kịch bản headless: Rust `feature/demo` (Q5) nhận `demo.activity {kind, on, ms}`, `demo.fill {slot}` và cấp một tab `demo`. Harness gửi tin qua `session.notchClient.send()`. `tests/headless/run.sh` đặt `NUSA_DEMO=1` cho gnome-shell (launcher của extension kế thừa môi trường). Thêm `foundationSteps.js` và 4 file step stub. Các check ở §7 Ghi chú T9 | `tests/headless/run.sh` hai lượt (sạch, và kèm `liquid-glass` + `hidetopbar` như Mốc 1): mọi check đạt. `cargo build --release` không chứa chuỗi `demo.activity` (`strings target/release/nusa-island \| grep -c demo.activity` = 0) |
+| T10 | Kiểm phạm vi: `tools/feature-scope.txt` ghi feature → các đường dẫn được sửa; `tools/feature-scope.sh <feature> [base]` đọc `git diff --name-only base...HEAD`, **lỗi** khi sửa thư mục của feature khác hoặc file lõi, **cảnh báo** khi sửa file chung được phép (danh sách ở Ghi chú T10). Diễn tập: 3 nhánh tạm từ commit T9, mỗi nhánh thêm một tin + state giả trong thư mục của mình, merge cả 3 | Script: test bằng 3 diff mẫu (đúng phạm vi → 0; sửa feature khác → 1; sửa `model.rs` → 1). Diễn tập: merge 3 nhánh **0 xung đột**, `make test` đạt, xoá nhánh tạm |
+| T11 | Hiệu năng và tài liệu: đo A/B bằng bộ đo T7 Mốc 1, ghi vào `docs/perf-baseline.md` mục "Nền chung". Viết `docs/adding-a-feature.md` (các bước thêm feature, chỉ trỏ tới file thật). Cập nhật lộ trình trong `decisions.md`, trạng thái trong `README.md` | Mọi ngưỡng ở `decisions.md` vẫn đạt, chênh với nền Mốc 1 trong nhiễu A/B. Một người khác đọc `adding-a-feature.md` thêm được tin `media.ping` mà không phải hỏi |
+
+## 7. Ghi chú từng việc
+
+### Ghi chú T0: khám phá dự án
+
+**Công cụ** (máy đích ở `decisions.md`: Ubuntu 26.04, GNOME Shell 50.1, Wayland):
+
+| Công cụ | Kiểm |
+|---|---|
+| Rust stable, edition 2024 (lúc lập: rustc 1.100.1) | `rustc --version` |
+| `cargo-llvm-cov` + `llvm-tools-preview` (T0 Mốc 1) | `cargo llvm-cov --version` |
+| Node ≥ 22 cho `node --test` (lúc lập: v26.14) | `node --version` |
+| GTK 4 dev, `gtk4-broadwayd`, `glib-compile-schemas` | `which gtk4-broadwayd glib-compile-schemas` |
+| Python 3 + PyGObject (spike và `tools/`) | `python3 -c 'import gi'` |
+
+Video tham khảo `docs/notchnook-pro-20261104.mp4` **không có trong repo** (`.gitignore`, clean-room). Xin chủ dự án. Chỉ dùng để đo bố cục và chuyển động; chữ, icon, ảnh và dữ liệu đều tự làm (quyết định 8).
+
+**Đọc theo thứ tự**, mỗi bước ghi ra mình hiểu gì:
+1. `README.md`: sản phẩm là gì, hai nửa (extension JS + tiến trình Rust).
+2. `docs/decisions.md`: 12 quyết định, lộ trình, ngân sách hiệu năng, các spike S10–S14. Ngân sách là **hàng rào**: mốc nào vượt là chưa xong.
+3. `spikes/notch-window/README.md`: cơ chế ghim cửa sổ và **danh sách bẫy**. Phần lớn lỗi khó của dự án đã nằm ở đây.
+4. `docs/milestone-1-plan.md`: đọc kỹ các "Ghi chú Tn". Đó là chỗ ghi lỗi chỉ lộ ra trong gnome-shell thật.
+5. Code Rust theo luồng dữ liệu: `main.rs` → `app.rs` (Controller: stdin → `Model` → stdout, cửa sổ) → `protocol.rs` → `model.rs` (thuần: mọi chuyển trạng thái trả `(Model mới, tin cần gửi)`, không sửa tại chỗ) → `notch/{window,stage,paint}.rs` (GTK) → `metrics.rs`, `shape.rs`, `motion.rs`.
+6. Extension theo luồng: `extension.js` → `session.js` (tạo và gỡ mọi thành phần) → `clientProcess.js` → `notchLayer.js` → `revealPolicy.js` (thuần) → `revealController.js` → `visibility.js`, `edgeBarrier.js`, `panelClock.js`, `panelDock.js`, `glass.js`.
+7. Test: `tests/unit/revealPolicy.test.mjs`, `tests/headless/run.sh` + `harness/`, `tests/install/run.sh`, `Makefile`.
+8. Màn mẫu của spike `spikes/notch-window/extension/nook/views/` (Python): đây là **mẫu hành vi và toạ độ**, viết lại bằng Rust, không copy nguyên văn.
+
+**Chạy** (không cài lên phiên thật ở bước này):
+```
+make test-rust && make test-js     # cargo test + clippy + node test
+tests/headless/run.sh              # gnome-shell headless trong sandbox, không đụng phiên thật
+tools/snapshot-broadway.sh         # notch trên Broadway, ảnh ở out/snapshots/
+tools/coverage.sh                  # coverage gộp
+```
+`make install` chỉ chạy khi chủ dự án đồng ý: nó sửa `enabled-extensions` của phiên thật và cần đăng nhập lại. Không bao giờ đụng thư mục `nasu-island@…` (dự án cũ trên máy).
+
+**10 câu tự kiểm** (chỗ có đáp án trong ngoặc):
+1. Vì sao tiến trình Rust bắt buộc do extension spawn, không chạy bằng systemd? (quyết định 12, S10)
+2. Ai quyết định notch hiện hay ẩn khi nhàn rỗi, Rust hay extension? Rust làm gì khi nhận `reveal`? (quyết định 10, `revealPolicy.js`, `Model::handle`)
+3. Vì sao kính chỉ hiện khi đứng yên và fade theo 3 bậc chứ không theo khung? (quyết định 9, Ghi chú T6 Mốc 1)
+4. Vì sao `Stage` vẽ một lớp trong suốt phủ cả surface ở mọi khung? (`paint::draw_clear_surface`, Ghi chú T4)
+5. Người dùng tắt một extension khác thì extension mình bị gì, và test nào kiểm điều đó? (Ghi chú T4)
+6. Vùng nhận click đổi lúc nào: theo hình đang vẽ hay hình đích? Vì sao? (S11, `Model::input_rects`)
+7. Khi nào tiến trình Rust được phép có tick/timer chạy? (`Stage::start_ticking`, ngân sách "nhàn rỗi")
+8. Vì sao lọc nút chuột bằng `global.get_pointer()` chứ không bằng `BarrierEvent.grabbed`? (Ghi chú T5)
+9. Khoá máy thì extension làm gì, và Mốc 5 sẽ phải đổi gì? (`metadata.json` `session-modes`, Ghi chú T5)
+10. Tiến trình notch crash thì ai khởi động lại, tối đa mấy lần, và trạng thái nào được gửi lại? (`clientProcess.js`, `session.js::_onReady`)
+
+### Ghi chú T2: hợp đồng feature phía Rust
+
+Hình dạng đề xuất. Người làm T2 chốt chữ ký trong code (có doc comment); lệch so với đây thì sửa lại mục này cho khớp.
+
+```rust
+pub enum FeatureId { Media, System, Clipboard }      // Demo chỉ có trong debug build
+
+pub trait Feature {
+    fn id(&self) -> FeatureId;
+    /// Gọi một lần sau `ready`. Bắt đầu theo dõi nguồn dữ liệu (D-Bus, file...) trên main loop.
+    fn start(&self, ports: Ports);
+    /// Tin `<feature>.*` từ extension, đã parse thành enum của feature.
+    fn on_message(&self, msg: &Self::In);            // kiểu In do từng feature định nghĩa
+    /// Layer bị ẩn (overview/fullscreen): dừng mọi animation, timer lấy mẫu. Hiện lại thì chạy tiếp.
+    fn set_visible(&self, on: bool);
+    /// Màn hoặc ô home của feature vừa hiện/ẩn. Chỉ lấy mẫu định kỳ (CPU/RAM...) khi đang hiện.
+    fn set_active(&self, target: ViewTarget, on: bool);
+    /// Tab, màn và ô home mà feature cấp. Gọi một lần khi dựng.
+    fn contributions(&self) -> Contributions;
+}
+
+/// Feature chỉ nói chuyện với phần còn lại qua đây, không giữ tham chiếu tới Controller.
+pub struct Ports {
+    pub send: Rc<dyn Fn(Outbound)>,                  // tin ra extension
+    pub activity: Rc<dyn Fn(ActivityUpdate)>,        // vào ActivityBoard (T3)
+}
+```
+
+Luật bắt buộc cho mọi feature:
+- **Thuần trước, GTK sau.** Logic nằm trong `state.rs` dạng `fn apply(self, event) -> (Self, Vec<Effect>)`, có test, coverage ≥ 80%. `service.rs` và `view.rs` chỉ nối dây. Đây là cách `model.rs` Mốc 1 đã làm.
+- **Không sửa tại chỗ.** State mới là bản sao (`Self { field, ..self }`), như `Model`.
+- **Không thread, không runtime async thứ hai** (Q2).
+- **Không timer khi không cần.** Lấy mẫu chỉ khi `set_active(true)`; `set_visible(false)` thì dừng hết. Không có nhạc thì sóng nhạc dừng hẳn (ngân sách ở `decisions.md`).
+- Feature không import feature khác. Cần dữ liệu của nhau (Mốc 5 cần media) thì đi qua tin giao thức.
+
+### Ghi chú T4: luật activity phía extension
+
+Trạng thái thêm `activity: false`. `shouldHideLater` thêm điều kiện `!state.activity`.
+
+| Sự kiện | Kết quả |
+|---|---|
+| `activity on`, layer đang hiện, notch đang ẩn | Hiện với lý do `activity`. **Không** xét cooldown (cooldown chỉ để chống đẩy mép nhầm). Không hẹn giờ ẩn |
+| `activity on`, notch đã hiện (do mép, thanh, hover) | Huỷ hẹn giờ ẩn, giữ nguyên lý do cũ |
+| `activity on`, layer đang ẩn (overview, fullscreen) | Chỉ ghi nhận, không hiện |
+| `activity off`, notch đang hiện, không hover, không mở rộng, thanh không hiện | Hẹn giờ ẩn `hide-delay`, không ẩn ngay (Q3) |
+| `activity off` khi hover hoặc mở rộng | Không làm gì, luật cũ lo việc ẩn sau khi chuột rời |
+| `visible on` khi `activity` đang bật | Hiện lại, lý do `panel` nếu thanh đang hiện, không thì `activity` |
+| `clientRestarted` | `activity` về `false`. Rust gửi lại `activity` sau `ready` nếu còn |
+| Đẩy mép khi đang hiện do activity | Không làm gì |
+
+### Ghi chú T8: hợp đồng feature phía extension
+
+```js
+// extension/features/media.js (stub ở mốc này)
+export const PREFIX = 'media';
+/** @returns {{onMessage(msg): void, onClientReady(): void, destroy(): void}} */
+export function create({send, log, settings}) { ... }
+```
+
+- `index.js` có đúng 4 dòng import dành sẵn (`media`, `system`, `clipboard`, `lockscreen`). Mốc sau **không sửa** `index.js`, chỉ viết vào file của mình.
+- `lockscreen` không có tin riêng ở Rust: nó đọc tin `media.*` mà session chuyển tiếp cho cả `media` và `lockscreen`. Cách chuyển tiếp chốt ở Mốc 5; mốc này chỉ để chỗ.
+- Mọi signal, timer, actor tạo trong `create` phải gỡ trong `destroy`. Kiểm bằng vòng bật/tắt 20 lần của headless.
+- Feature nào đọc dữ liệu nhạy cảm (clipboard) phải tự dừng khi `Main.sessionMode.isLocked`. Hiện extension bị tắt lúc khoá máy (`session-modes: ["user"]`), nhưng Mốc 5 sẽ đổi điều đó; viết đúng từ đầu để Mốc 5 không phải sửa Mốc 4.
+- Khoá GSettings của feature đặt tên `<feature>-<tên>` và nằm trong khối có comment của feature trong file schema. T8 tạo sẵn 4 khối rỗng cách nhau, để các nhánh thêm khoá không đè lên nhau.
+
+### Ghi chú T9: các check headless
+
+| Check | Đạt khi |
+|---|---|
+| Activity dài bật khi notch ẩn | Notch hiện dạng thu gọn mà không cần đẩy mép, vùng trái/phải có nội dung demo |
+| Activity dài tắt | Ẩn sau `hide-delay` ±50 ms |
+| Activity ngắn 1500 ms đè activity dài | Nội dung thu gọn đổi sang loại ngắn, hết hạn thì trả lại loại dài, notch không ẩn giữa chừng |
+| Activity khi fullscreen | Không hiện. Thoát fullscreen thì hiện |
+| Activity khi đang trong cooldown sau đẩy mép | Vẫn hiện |
+| Bấm tab demo / tab Home | `state.view` đúng, cross-fade xong trong `CONTENT_FADE_OUT_S` + `CONTENT_FADE_IN_S` (+1 khung) |
+| `demo.fill` cả 5 ô | Đủ 5 khối ở đúng toạ độ ô |
+| `kill -9` tiến trình khi activity đang bật | Respawn, notch hiện lại dạng thu gọn trong ≤ 2 s |
+| Bật/tắt 20 lần với demo chạy | 0 CRITICAL / JS ERROR / JS WARNING, không sót actor, signal, timer, tiến trình |
+| Không có `NUSA_DEMO` | Không có tab demo, `demo.*` bị bỏ qua và ghi log |
+
+### Ghi chú T10: phạm vi feature
+
+| Feature | Được sửa |
+|---|---|
+| `media` | `crates/nusa-island/src/feature/media/**`, `extension/features/media.js`, `tests/unit/media*`, `tests/headless/harness/mediaSteps.js`, `docs/milestone-2-plan.md` |
+| `system` | như trên với `system`, `docs/milestone-3-plan.md` |
+| `clipboard` | như trên với `clipboard`, `docs/milestone-4-plan.md` |
+| `lockscreen` | `extension/features/lockscreen.js`, `tests/unit/lockscreen*`, `tests/headless/harness/lockscreenSteps.js`, `docs/milestone-5-plan.md` |
+| **File chung (chỉ cảnh báo)** | `Cargo.toml`, `Cargo.lock`, `docs/protocol.md` (chỉ mục của mình), khối của mình trong file schema, `docs/decisions.md` |
+
+Mọi file khác (`model.rs`, `app.rs`, `protocol/mod.rs`, `session.js`, `notch/**`…) là **lõi**: nhánh feature sửa vào là lỗi. Cần sửa lõi thì làm một nhánh riêng, merge trước, rồi các nhánh feature rebase. `Cargo.lock` xung đột thì không sửa tay: lấy bản của `main` rồi chạy `cargo build` để sinh lại.
+
+## 8. Tiêu chí đạt mốc
+
+Mốc xong khi **tất cả** dòng dưới đúng:
+
+1. T0–T11 đều ✅ trong bảng §6, mỗi việc có "Ghi chú Tn" với số đo thật.
+2. `make test` đạt trên máy chủ dự án: cargo test, clippy `-D warnings`, node test, headless hai lượt, kịch bản cài đặt.
+3. Coverage (`tools/coverage.sh`): ≥ 80% toàn crate, ≥ 90% cho `protocol/`, `activity.rs`, `tabs.rs`.
+4. Ngân sách hiệu năng ở `decisions.md` vẫn đạt khi chạy bản release không demo, A/B với nền Mốc 1 trong cùng phiên (T11).
+5. Diễn tập song song (T10): 3 nhánh feature merge 0 xung đột.
+6. `docs/adding-a-feature.md` được một người không viết khung dùng để thêm tin `media.ping` từ đầu đến cuối mà không phải hỏi.
+7. Bản cài thật (`make install`, đăng nhập lại) hành xử **y như Mốc 1**: không notch tự hiện, không tab `demo`, đồng hồ và ghép thanh như cũ. Khác biệt duy nhất được phép: thanh tab có 7 icon theo Q4, chỉ Chính bấm được.
+
+## 9. Rủi ro
+
+| Rủi ro | Giảm thiểu |
+|---|---|
+| Thêm widget GTK vào panel làm rớt khung khi mở/đóng, nhất là ở 144 Hz | Dựng lười, chỉ màn đang hiện nằm trong cây vẽ. T11 đo 20 chu kỳ mở/đóng có home đầy ô demo |
+| Cắt nội dung theo hình notch mỗi khung tốn CPU | Chỉ cắt khi đang chuyển động; đứng yên thì cắt bằng hình chữ nhật. Đo ở T5 |
+| OSD ở Mốc 3 cần dạng thu gọn rộng hơn 232 px | Ngoài phạm vi. `Outline::collapsed()` hiện cố định; Mốc 3 sửa lõi bằng nhánh riêng theo Ghi chú T10 |
+| Nội dung clipboard dài hơn `MAX_LINE_BYTES` (64 KiB) | Ngoài phạm vi. Mốc 4 chốt cắt ngắn hay chuyển qua file; không nâng giới hạn chung khi chưa có lý do |
+| Mốc 5 đổi `session-modes` làm mọi feature extension chạy cả lúc khoá máy | Luật `isLocked` ở Ghi chú T8 áp dụng từ bây giờ |
+| Người làm feature sửa lõi "cho nhanh" | `tools/feature-scope.sh` chạy trước mỗi lần merge, lỗi thì không merge |
+| Chữ ký trait ở Ghi chú T2 không đủ cho một feature thật | Diễn tập T10 dùng một tin + state thật sự đi qua `Ports`. Thiếu thì sửa khung trong mốc này, trước khi Mốc 2–4 bắt đầu |
+
+## 10. Sau mốc này
+
+Mỗi mốc 2, 3, 4 viết kế hoạch riêng (`docs/milestone-N-plan.md`) theo khuôn này: bắt đầu bằng phạm vi file (Ghi chú T10), các tin giao thức thêm vào mục của mình trong `docs/protocol.md`, rồi danh sách T có lệnh kiểm. Làm mỗi mốc trong một worktree riêng, nhánh `m2-media`, `m3-system`, `m4-clipboard`. Mốc 5 bắt đầu khi Mốc 2 đã merge.
