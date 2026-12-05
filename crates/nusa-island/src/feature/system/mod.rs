@@ -9,6 +9,7 @@ pub mod meters;
 pub mod protocol;
 mod service;
 mod state;
+mod view;
 
 use std::cell::RefCell;
 use std::rc::{Rc, Weak};
@@ -62,13 +63,11 @@ impl Default for SystemCore {
 }
 
 /// Tay cầm nhẹ cho các widget `view/` (M3-T5..T7) đọc snapshot và gửi lệnh âm thanh.
-#[allow(dead_code)]
 #[derive(Clone)]
 pub(super) struct SystemHandle {
     core: Rc<SystemCore>,
 }
 
-#[allow(dead_code)]
 impl SystemHandle {
     pub(super) fn current_osd(&self) -> Option<OsdDisplay> {
         self.core.inner.borrow().state.active_osd.clone()
@@ -118,7 +117,6 @@ impl System {
     }
 
     /// Trả tay cầm view-model cho lớp giao diện `view/`.
-    #[allow(dead_code)]
     pub(super) fn handle(&self) -> SystemHandle {
         SystemHandle {
             core: Rc::clone(&self.core),
@@ -141,6 +139,14 @@ impl Feature for System {
 
     fn collapsed_width(&self) -> Option<f64> {
         Some(crate::metrics::OSD_COLLAPSED_WIDTH)
+    }
+
+    fn build_collapsed_bar(&self) -> Option<gtk::Widget> {
+        Some(view::build_collapsed_bar(self.handle()))
+    }
+
+    fn build_home_slot(&self, slot: HomeSlot) -> Option<gtk::Widget> {
+        view::build_home_slot(slot, self.handle())
     }
 
     fn start(&self, ports: Ports) {
