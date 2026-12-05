@@ -8,6 +8,6 @@ disable_live "$UUID"
 edit_uuid_list enabled-extensions remove "$UUID"
 edit_uuid_list disabled-extensions remove "$UUID"
 
-rm -rf "$EXT_DIR" "$BIN_DIR" "$DATA_DIR"
+rm -rf "$EXT_DIR" "$BIN_DIR" "$DATA_DIR" "$CACHE_DIR"
 dconf reset -f "$DCONF_PATH"
 log "removed extension, binary, data and settings"

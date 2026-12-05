@@ -34,6 +34,7 @@ export default class NusaIslandExtension extends Extension {
                 cooldownMs: settings.get_int('reveal-cooldown'),
                 glass: settings.get_boolean('glass'),
             },
+            settings,
             log,
         });
         this._settings = settings;

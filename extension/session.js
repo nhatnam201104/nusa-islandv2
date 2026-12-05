@@ -6,6 +6,8 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 import {ClientProcess} from './clientProcess.js';
 import {EdgeBarrier} from './edgeBarrier.js';
+import {createFeatureRouter} from './featureRouter.js';
+import {FEATURES} from './features/index.js';
 import {GlassLayer} from './glass.js';
 import {NotchLayer} from './notchLayer.js';
 import {PanelClock} from './panelClock.js';
@@ -23,9 +25,10 @@ export class NotchSession {
      * @param {string} params.clientPath binary đã kiểm là chạy được
      * @param {{pressureThreshold: number, pressureTimeoutMs: number, hideDelayMs: number,
      *          cooldownMs: number, glass: boolean}} params.config
+     * @param {object|null} [params.settings]
      * @param {object} params.log
      */
-    constructor({clientPath, config, log}) {
+    constructor({clientPath, config, settings = null, log}) {
         this._config = config;
         this._log = log;
         this._lastGlass = null;
@@ -68,6 +71,11 @@ export class NotchSession {
             if (ext.uuid === HIDETOPBAR_UUID)
                 this._syncAutohidePanel();
         });
+        this._features = createFeatureRouter(FEATURES, {
+            send: msg => this._client.send(msg),
+            log,
+            settings,
+        });
         this._syncAutohidePanel();
         this._client.start();
     }
@@ -92,6 +100,11 @@ export class NotchSession {
         this._glass.setEnabled(isEnabled);
     }
 
+    /** Trả instance của một feature phía extension theo tiền tố (cho Mốc 5 và headless). */
+    feature(prefix) {
+        return this._features.get(prefix);
+    }
+
     /** Cho kịch bản headless: trạng thái ẩn/hiện, màn đang mở, viên nang đang ghép, có rào riêng không. */
     get debugState() {
         return {
@@ -105,6 +118,7 @@ export class NotchSession {
     }
 
     destroy() {
+        this._features.destroy();
         Main.extensionManager.disconnect(this._extensionStateId);
         this._edgeBarrier?.destroy();
         this._edgeBarrier = null;
@@ -163,9 +177,12 @@ export class NotchSession {
             this._client.send({t: 'visible', on: false});
         this._dock.setExpanded(false);
         this._reveal.clientRestarted();
+        this._features.onClientReady();
     }
 
     _onMessage(msg) {
+        if (this._features.route(msg))
+            return;
         switch (msg.t) {
         case 'ready':
             this._onReady();

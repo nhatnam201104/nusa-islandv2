@@ -23,7 +23,7 @@ mkdir -p "$(dirname "$EXT_DIR")"
 staging="$(mktemp -d "$(dirname "$EXT_DIR")/.nusa-install.XXXXXX")"
 trap 'rm -rf "$staging"' EXIT
 for f in "${EXTENSION_FILES[@]}"; do
-    install -m 644 "$ROOT/extension/$f" "$staging/$f"
+    install -D -m 644 "$ROOT/extension/$f" "$staging/$f"
 done
 mkdir -p "$staging/schemas"
 install -m 644 "$ROOT/extension/schemas/$SCHEMA_ID.gschema.xml" "$staging/schemas/"

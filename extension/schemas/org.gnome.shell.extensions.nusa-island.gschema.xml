@@ -32,5 +32,35 @@
       <summary>Blur behind the bottom glass band of the expanded notch</summary>
       <description>Off keeps the gradient drawn by the notch but skips the blur in the shell.</description>
     </key>
+
+    <!-- ====================================================================== -->
+    <!-- Khoá GSettings của các feature (nền chung Ghi chú T8).                 -->
+    <!-- Mỗi feature chỉ thêm khoá `prefix-tên` vào trong khối của chính mình.  -->
+    <!-- Giữ nguyên các dòng ngăn cách để merge song song không xung đột.       -->
+    <!-- ====================================================================== -->
+
+    <!-- feature: media (Mốc 2) — bắt đầu -->
+    <!-- feature: media (Mốc 2) — kết thúc -->
+
+    <!-- ====================================================================== -->
+    <!-- Vùng ngăn cách tĩnh giữa media và system (không sửa các dòng này)      -->
+    <!-- ====================================================================== -->
+
+    <!-- feature: system (Mốc 3) — bắt đầu -->
+    <!-- feature: system (Mốc 3) — kết thúc -->
+
+    <!-- ====================================================================== -->
+    <!-- Vùng ngăn cách tĩnh giữa system và clipboard (không sửa các dòng này)  -->
+    <!-- ====================================================================== -->
+
+    <!-- feature: clipboard (Mốc 4) — bắt đầu -->
+    <!-- feature: clipboard (Mốc 4) — kết thúc -->
+
+    <!-- ====================================================================== -->
+    <!-- Vùng ngăn cách tĩnh giữa clipboard và lockscreen (không sửa dòng này)  -->
+    <!-- ====================================================================== -->
+
+    <!-- feature: lockscreen (Mốc 5) — bắt đầu -->
+    <!-- feature: lockscreen (Mốc 5) — kết thúc -->
   </schema>
 </schemalist>

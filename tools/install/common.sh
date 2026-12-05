@@ -9,10 +9,15 @@ readonly EXT_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/gnome-shell/extensions/$U
 # P3: binary riêng, không lẫn với lệnh người dùng trong ~/.local/bin. Khớp DEFAULT_CLIENT_PATH ở extension.js.
 readonly BIN_DIR="$HOME/.local/libexec/nusa-island"
 readonly BIN="$BIN_DIR/nusa-island"
-# Dữ liệu của các mốc sau (clipboard, …). Chưa dùng ở Mốc 1 nhưng backup/restore/uninstall đã tính tới.
+# Dữ liệu và cache của các mốc sau (clipboard, ảnh bìa media…). Backup giữ DATA_DIR, uninstall xoá cả hai.
 readonly DATA_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/nusa-island"
-readonly EXTENSION_FILES=(metadata.json extension.js session.js clientProcess.js notchLayer.js glass.js
-    visibility.js revealPolicy.js revealController.js edgeBarrier.js panelClock.js panelDock.js)
+readonly CACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/nusa-island"
+readonly EXTENSION_FILES=(
+    metadata.json extension.js session.js clientProcess.js notchLayer.js glass.js
+    visibility.js revealPolicy.js revealController.js edgeBarrier.js panelClock.js panelDock.js
+    featureRouter.js
+    features/index.js features/media.js features/system.js features/clipboard.js features/lockscreen.js
+)
 
 log() { printf 'nusa-island: %s\n' "$*"; }
 die() { printf 'nusa-island: error: %s\n' "$*" >&2; exit 1; }

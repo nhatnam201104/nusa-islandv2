@@ -43,9 +43,13 @@ inner() {
     expect "appended to enabled-extensions, order kept" test "$(gsettings get org.gnome.shell enabled-extensions)" = "['a@x', 'b@y', '$uuid']"
     expect "removed from disabled-extensions" test "$(gsettings get org.gnome.shell disabled-extensions)" = "['c@z']"
     local every_module=1
-    for module in $(grep -ho "from './[a-zA-Z]*\.js'" "$ext_dir"/*.js | sed "s/from '.\///; s/'//" | sort -u); do
-        [[ -f "$ext_dir/$module" ]] || { every_module=0; echo "    missing module $module"; }
-    done
+    while IFS= read -r jsfile; do
+        local dir
+        dir="$(dirname "$jsfile")"
+        for rel in $(grep -hoE "from '\.\.?/[^']+\.js'" "$jsfile" | sed "s/from '//; s/'//" | sort -u); do
+            [[ -f "$dir/$rel" ]] || { every_module=0; echo "    missing module $rel (from $jsfile)"; }
+        done
+    done < <(find "$ext_dir" -name '*.js' | sort)
     expect "every imported module is installed" test "$every_module" = 1
 
     "$ROOT/tools/install/install.sh" "$ROOT" >/dev/null
