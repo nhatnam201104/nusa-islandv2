@@ -69,7 +69,7 @@ Mỗi việc xong khi **lệnh kiểm** đạt. Mỗi việc một commit `feat(
 | # | Việc | Lệnh kiểm |
 |---|---|---|
 | **M3-T0 ✅** | Khởi tạo worktree `../nusa-m3-system` nhánh `m3-system`, ghi `docs/milestone-3-plan.md`, cấu hình `NUSA_BROADWAY_DISPLAY=:13` | `cargo test --locked` đạt; `tools/feature-scope.sh system main` = 0 |
-| **M3-T1** | Giao thức `feature/system/protocol.rs`: `SystemIn::{Osd, AudioState}` (ext → Rust) và `SystemOut::AudioCmd` (Rust → ext: `set_volume`, `set_mute`, `set_stream_volume`, `set_stream_mute`); mục `## system` trong `docs/protocol.md`; đăng ký `mod.rs` | `cargo test -p nusa-island feature::system::protocol`, coverage ≥ 90% |
+| **M3-T1 ✅** | Giao thức `feature/system/protocol.rs`: `SystemIn::{Osd, AudioState}` (ext → Rust) và `SystemOut::AudioCmd` (Rust → ext: `set_volume`, `set_mute`, `set_stream_volume`, `set_stream_mute`); mục `## system` trong `docs/protocol.md`; đăng ký `mod.rs` | `cargo test -p nusa-island feature::system::protocol`, coverage ≥ 90% |
 | **M3-T2** | `meters.rs`: hàm thuần tính `%` CPU từ hai bản chụp `/proc/stat` và `%` RAM từ `/proc/meminfo`, bộ đệm vòng cố định (14 mẫu CPU, 10 mẫu RAM) | `cargo test system::meters`, coverage ≥ 95% (mẫu đầu delta = 0, tràn số, định dạng lạ không panic) |
 | **M3-T3** | `state.rs` thuần: `SystemState::apply(event, now_ms) -> (Self, Vec<Effect>)`. Hợp nhất `Osd` (volume/mic/brightness), `Power` (cắm/rút sạc, mức cảnh báo pin yếu), `Bluetooth` (thiết bị vừa kết nối/ngắt kèm `%` pin nếu có), `AudioState`, `MetersTick`, `UserAudioCmd`. Khử lặp (chỉ phát khi đổi, mỗi sự kiện OSD phát `ActivityKind::Short { ms: 1500 }`) | `cargo test system::state`, coverage ≥ 90% (OSD liên tiếp gia hạn 1500 ms, cắm sạc lúc khởi động lần đầu không báo giả, >2 app giữ đúng thứ tự) |
 | **M3-T4** | `service.rs`: kết nối `gio::DBusConnection` (mặc định System Bus, tiêm bus riêng trong test với `gio::TestDBus`) theo dõi `UPower` `DisplayDevice` & `BlueZ` `ObjectManager`; quản lý timer `1000 ms` đọc `/proc` **chỉ bật khi `HomeSlot::Meters` active và `visible == true`** | `cargo test system::service`: giả lập cắm sạc / pin yếu / BT kết nối → đúng state; `set_active(HomeSlot::Meters, false)` hoặc `set_visible(false)` → **0 timer, 0 subscription còn sót** |
@@ -85,3 +85,6 @@ Mỗi việc xong khi **lệnh kiểm** đạt. Mỗi việc một commit `feat(
 
 ### Ghi chú M3-T0
 - Worktree `../nusa-m3-system` (nhánh `m3-system`) tách từ `main` (`4f369c9`, đã có sẵn `core/osd-collapsed` và khoanh vùng test placeholder).
+
+### Ghi chú M3-T1
+- Đã định nghĩa `SystemIn::{Osd, AudioState}` (kiểm tra `level`/`volume` hữu hạn trong `[0.0, 1.5]`) và `SystemOut::AudioCmd` (`set_volume`, `set_mute`, `set_stream_volume`, `set_stream_mute`) trong `protocol.rs` và `docs/protocol.md`.
