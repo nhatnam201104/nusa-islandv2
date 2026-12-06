@@ -142,9 +142,9 @@ function normalizeStreamVolume(stream, volMaxNorm) {
 }
 
 /**
- * Ánh xạ `Gvc.MixerControl` sang payload `system.audio_state` (`{master, apps}`), hoặc `null` nếu chưa READY.
+ * Ánh xạ `Gvc.MixerControl` sang payload `system.audio_state` (`{master, apps, outputs}`), hoặc `null` nếu chưa READY.
  * @param {object|null|undefined} control
- * @returns {{master: object|null, apps: object[]}|null}
+ * @returns {{master: object|null, apps: object[], outputs: object[]}|null}
  */
 export function mapMixerControlToAudioState(control) {
     if (!control || control.get_state?.() !== GVC_STATE_READY)
@@ -178,7 +178,37 @@ export function mapMixerControlToAudioState(control) {
         });
     }
 
-    return {master, apps};
+    const sinks = control.get_sinks?.() ?? [];
+    const outputs = [];
+    const seenOutputIds = new Set();
+    const defaultSinkId = sink?.get_id?.();
+    for (const s of sinks) {
+        if (!s)
+            continue;
+        const uiDev = control.lookup_device_from_stream?.(s) ?? null;
+        const id = uiDev?.get_id?.() ?? s.get_id?.() ?? 0;
+        if (seenOutputIds.has(id))
+            continue;
+        seenOutputIds.add(id);
+
+        const rawOrigin = uiDev?.get_origin?.();
+        const origin = typeof rawOrigin === 'string' && rawOrigin.length > 0 ? rawOrigin : null;
+        const uiIcon = uiDev?.get_icon_name?.();
+        const icon = typeof uiIcon === 'string' && uiIcon.length > 0 ? uiIcon : readStreamIcon(s);
+        const sId = s.get_id?.();
+        const active = sink !== null && (
+            s === sink || (sId !== undefined && defaultSinkId !== undefined && sId === defaultSinkId)
+        );
+        outputs.push({
+            id,
+            name: uiDev?.get_description?.() || s.get_description?.() || s.get_name?.() || '',
+            origin,
+            icon,
+            active,
+        });
+    }
+
+    return {master, apps, outputs};
 }
 
 /**
@@ -322,7 +352,9 @@ export function create({send = () => {}, log = null, settings = null, shell = nu
         if (!force && json === lastSentAudioJson)
             return;
         lastSentAudioJson = json;
-        log?.debug?.(`audio_state master=${state.master !== null} apps=${state.apps.length}`);
+        log?.debug?.(
+            `audio_state master=${state.master !== null} apps=${state.apps.length} outputs=${state.outputs.length}`,
+        );
         send({t: 'system.audio_state', ...state});
     }
 
@@ -353,6 +385,18 @@ export function create({send = () => {}, log = null, settings = null, shell = nu
             throttle?.trigger();
         });
         trackSignal(controlSignals, control, 'stream-removed', () => {
+            syncTrackedStreams();
+            throttle?.trigger();
+        });
+        trackSignal(controlSignals, control, 'output-added', () => {
+            syncTrackedStreams();
+            throttle?.trigger();
+        });
+        trackSignal(controlSignals, control, 'output-removed', () => {
+            syncTrackedStreams();
+            throttle?.trigger();
+        });
+        trackSignal(controlSignals, control, 'active-output-update', () => {
             syncTrackedStreams();
             throttle?.trigger();
         });
@@ -563,6 +607,21 @@ export function create({send = () => {}, log = null, settings = null, shell = nu
                 const stream = control.lookup_stream_id?.(msg.id) ?? null;
                 if (stream && typeof msg.muted === 'boolean')
                     stream.change_is_muted?.(msg.muted);
+                break;
+            }
+            case 'set_output': {
+                if (typeof msg.id !== 'number' || !Number.isInteger(msg.id) || msg.id < 0)
+                    break;
+                const uiDev = control.lookup_output_id?.(msg.id) ?? null;
+                if (uiDev && typeof control.change_output === 'function') {
+                    control.change_output(uiDev);
+                    break;
+                }
+                const targetSink = (control.get_sinks?.() ?? []).find(s => s?.get_id?.() === msg.id)
+                    ?? control.lookup_stream_id?.(msg.id)
+                    ?? null;
+                if (targetSink)
+                    control.set_default_sink?.(targetSink);
                 break;
             }
             default:

@@ -3,10 +3,10 @@
 //! Mọi sự kiện từ extension (`system.osd`, `system.audio_state`), dịch vụ nền (`UPower`, `BlueZ`,
 //! `/proc`) và thao tác người dùng (`UserAudioCmd`) đều đi qua [`SystemState::apply`].
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 use super::meters::{CPU_SAMPLES, MetersSnapshot, RAM_SAMPLES, SampleRing};
-use super::protocol::{AudioNode as WireAudioNode, OsdKind, SystemOut};
+use super::protocol::{AudioNode as WireAudioNode, AudioOutput as WireAudioOutput, OsdKind, SystemOut};
 use crate::feature::{ActivityKind, ActivityUpdate};
 
 /// Thời gian hiển thị mỗi OSD trên notch thu gọn (ms).
@@ -36,11 +36,39 @@ impl From<&WireAudioNode> for AudioNode {
     }
 }
 
-/// Trạng thái bộ trộn âm thanh (loa chính + danh sách stream ứng dụng giữ nguyên thứ tự).
+/// Thiết bị đầu ra âm thanh đã chuẩn hoá để hiển thị trong `View::MusicOutput`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AudioOutput {
+    pub id: u32,
+    pub name: String,
+    pub origin: Option<String>,
+    pub icon: Option<String>,
+    pub active: bool,
+    pub battery: Option<u8>,
+}
+
+impl From<&WireAudioOutput> for AudioOutput {
+    fn from(out: &WireAudioOutput) -> Self {
+        Self {
+            id: out.id,
+            name: truncate_chars(&out.name, MAX_NAME_CHARS),
+            origin: out
+                .origin
+                .as_deref()
+                .map(|s| truncate_chars(s, MAX_NAME_CHARS)),
+            icon: out.icon.clone(),
+            active: out.active,
+            battery: None,
+        }
+    }
+}
+
+/// Trạng thái bộ trộn âm thanh (loa chính, stream ứng dụng và thiết bị đầu ra giữ nguyên thứ tự).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct AudioState {
     pub master: Option<AudioNode>,
     pub apps: Vec<AudioNode>,
+    pub outputs: Vec<AudioOutput>,
 }
 
 /// Bản chụp nguồn/pin từ UPower `DisplayDevice`.
@@ -109,6 +137,7 @@ pub enum SystemEvent {
     AudioState {
         master: Option<WireAudioNode>,
         apps: Vec<WireAudioNode>,
+        outputs: Vec<WireAudioOutput>,
     },
     MetersTick {
         cpu_pct: u8,
@@ -232,6 +261,9 @@ impl SystemState {
                     .collect();
                 if is_initial {
                     self.bt_devices = next_map;
+                    if self.refresh_outputs_battery() {
+                        effects.push(SystemEffect::UpdateMixerView(self.audio.clone()));
+                    }
                     return (self, effects);
                 }
                 if self.bt_devices == next_map {
@@ -258,14 +290,31 @@ impl SystemState {
                     }
                 }
                 self.bt_devices = next_map;
+                if self.refresh_outputs_battery() {
+                    effects.push(SystemEffect::UpdateMixerView(self.audio.clone()));
+                }
                 if let Some(display) = transition {
                     self.emit_osd(display, now_ms, &mut effects);
                 }
             }
-            SystemEvent::AudioState { master, apps } => {
+            SystemEvent::AudioState {
+                master,
+                apps,
+                outputs,
+            } => {
+                let mut seen_ids = HashSet::with_capacity(outputs.len());
+                let mut next_outputs = Vec::with_capacity(outputs.len());
+                for out in &outputs {
+                    if seen_ids.insert(out.id) {
+                        let mut item = AudioOutput::from(out);
+                        item.battery = match_bt_battery(&item, &self.bt_devices);
+                        next_outputs.push(item);
+                    }
+                }
                 let next = AudioState {
                     master: master.as_ref().map(AudioNode::from),
                     apps: apps.iter().map(AudioNode::from).collect(),
+                    outputs: next_outputs,
                 };
                 if next != self.audio {
                     self.audio = next.clone();
@@ -306,6 +355,65 @@ impl SystemState {
             },
         }));
     }
+
+    fn refresh_outputs_battery(&mut self) -> bool {
+        let mut changed = false;
+        for out in &mut self.audio.outputs {
+            let next_bat = match_bt_battery(out, &self.bt_devices);
+            if out.battery != next_bat {
+                out.battery = next_bat;
+                changed = true;
+            }
+        }
+        changed
+    }
+}
+
+fn match_bt_battery(
+    output: &AudioOutput,
+    bt_devices: &BTreeMap<String, BtDevice>,
+) -> Option<u8> {
+    let origin = output
+        .origin
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_lowercase);
+    let name = Some(output.name.trim())
+        .filter(|s| !s.is_empty())
+        .map(str::to_lowercase);
+
+    let candidates: Vec<_> = bt_devices
+        .values()
+        .filter(|bt| bt.connected && bt.battery.is_some())
+        .filter_map(|bt| {
+            let bt_name = bt.name.trim().to_lowercase();
+            if bt_name.is_empty() {
+                return None;
+            }
+            Some((bt_name, bt.battery))
+        })
+        .collect();
+
+    for (bt_name, battery) in &candidates {
+        if origin.as_deref() == Some(bt_name.as_str())
+            || name.as_deref() == Some(bt_name.as_str())
+        {
+            return *battery;
+        }
+    }
+    for (bt_name, battery) in &candidates {
+        let matches_origin = origin
+            .as_deref()
+            .is_some_and(|o| o.contains(bt_name.as_str()) || bt_name.contains(o));
+        let matches_name = name
+            .as_deref()
+            .is_some_and(|n| n.contains(bt_name.as_str()) || bt_name.contains(n));
+        if matches_origin || matches_name {
+            return *battery;
+        }
+    }
+    None
 }
 
 fn clamp_pct(v: f64) -> Option<u8> {
@@ -619,6 +727,7 @@ mod tests {
             SystemEvent::AudioState {
                 master: Some(mk(1, "Speakers")),
                 apps: apps.clone(),
+                outputs: vec![],
             },
             100,
         );
@@ -639,6 +748,7 @@ mod tests {
             SystemEvent::AudioState {
                 master: Some(mk(1, "Speakers")),
                 apps,
+                outputs: vec![],
             },
             200,
         );
@@ -783,6 +893,7 @@ mod tests {
             SystemEvent::AudioState {
                 master: None,
                 apps: vec![mk(40, "D"), mk(10, "A"), mk(30, "C"), mk(20, "B")],
+                outputs: vec![],
             },
             100,
         );
@@ -795,6 +906,7 @@ mod tests {
             SystemEvent::AudioState {
                 master: None,
                 apps: vec![mk(10, "A"), mk(40, "D"), mk(30, "C"), mk(20, "B")],
+                outputs: vec![],
             },
             200,
         );
@@ -803,5 +915,137 @@ mod tests {
             [SystemEffect::UpdateMixerView(audio)]
                 if audio.apps.iter().map(|n| n.id).collect::<Vec<_>>() == vec![10, 40, 30, 20]
         ));
+    }
+
+    #[test]
+    fn outputs_dedup_truncate_and_match_bluetooth_battery_by_origin_and_name() {
+        let long_name = "B".repeat(200);
+        let long_origin = "C".repeat(200);
+        let out_spk = WireAudioOutput {
+            id: 1,
+            name: "Built-in Speakers".into(),
+            origin: Some("Intel Audio".into()),
+            icon: Some("audio-speakers-symbolic".into()),
+            active: true,
+        };
+        let out_bt_origin = WireAudioOutput {
+            id: 2,
+            name: "Headphones".into(),
+            origin: Some("Sony WH-1000XM5".into()),
+            icon: Some("audio-headphones-symbolic".into()),
+            active: false,
+        };
+        let out_bt_name = WireAudioOutput {
+            id: 3,
+            name: "Galaxy Buds Pro Stereo".into(),
+            origin: Some("".into()),
+            icon: None,
+            active: false,
+        };
+        let out_dup = WireAudioOutput {
+            id: 2,
+            name: "Duplicate should be ignored".into(),
+            origin: None,
+            icon: None,
+            active: false,
+        };
+        let out_long = WireAudioOutput {
+            id: 4,
+            name: long_name,
+            origin: Some(long_origin),
+            icon: None,
+            active: false,
+        };
+
+        // 1. Có AudioState trước rồi mới nhận BluetoothUpdate (is_initial = true) → cập nhật battery & phát UpdateMixerView.
+        let (s1, fx1) = SystemState::new().apply(
+            SystemEvent::AudioState {
+                master: None,
+                apps: vec![],
+                outputs: vec![out_spk.clone(), out_bt_origin.clone(), out_bt_name.clone(), out_dup, out_long],
+            },
+            100,
+        );
+        assert!(matches!(
+            fx1.as_slice(),
+            [SystemEffect::UpdateMixerView(audio)] if audio.outputs.len() == 4
+        ));
+        assert_eq!(s1.audio.outputs[3].name.chars().count(), MAX_NAME_CHARS);
+        assert_eq!(
+            s1.audio.outputs[3].origin.as_ref().map(|s| s.chars().count()),
+            Some(MAX_NAME_CHARS)
+        );
+        assert!(s1.audio.outputs.iter().all(|o| o.battery.is_none()));
+
+        let bt_sony = |connected: bool, battery: Option<u8>| BtDevice {
+            path: "/org/bluez/hci0/dev_AA".into(),
+            name: "sony wh-1000xm5".into(),
+            connected,
+            battery,
+        };
+        let bt_buds = |connected: bool, battery: Option<u8>| BtDevice {
+            path: "/org/bluez/hci0/dev_BB".into(),
+            name: "Galaxy Buds Pro".into(),
+            connected,
+            battery,
+        };
+
+        let (s2, fx2) = s1.apply(
+            SystemEvent::BluetoothUpdate {
+                devices: vec![bt_sony(true, Some(85)), bt_buds(true, Some(60))],
+                is_initial: true,
+            },
+            200,
+        );
+        assert!(matches!(
+            fx2.as_slice(),
+            [SystemEffect::UpdateMixerView(audio)]
+                if audio.outputs[0].battery.is_none()
+                    && audio.outputs[1].battery == Some(85)
+                    && audio.outputs[2].battery == Some(60)
+        ));
+
+        // 2. Chỉ thay đổi % pin BT khi đang kết nối → phát UpdateMixerView (không phát OSD).
+        let (s3, fx3) = s2.apply(
+            SystemEvent::BluetoothUpdate {
+                devices: vec![bt_sony(true, Some(72)), bt_buds(true, Some(60))],
+                is_initial: false,
+            },
+            300,
+        );
+        assert_eq!(fx3.len(), 1);
+        assert!(matches!(
+            &fx3[0],
+            SystemEffect::UpdateMixerView(audio) if audio.outputs[1].battery == Some(72)
+        ));
+
+        // 3. BT ngắt kết nối → battery trở về None, phát UpdateMixerView + OSD Bluetooth.
+        let (s4, fx4) = s3.apply(
+            SystemEvent::BluetoothUpdate {
+                devices: vec![bt_sony(false, Some(72)), bt_buds(true, Some(60))],
+                is_initial: false,
+            },
+            400,
+        );
+        assert!(fx4.iter().any(|e| matches!(
+            e,
+            SystemEffect::UpdateMixerView(audio) if audio.outputs[1].battery.is_none()
+        )));
+        assert!(fx4.iter().any(|e| matches!(
+            e,
+            SystemEffect::UpdateCollapsedView(OsdDisplay::Bluetooth { connected: false, .. })
+        )));
+
+        // 4. AudioState mới đến khi BT buds vẫn đang connected → gắn sẵn battery Some(60).
+        let (s5, fx5) = s4.apply(
+            SystemEvent::AudioState {
+                master: None,
+                apps: vec![],
+                outputs: vec![out_bt_name],
+            },
+            500,
+        );
+        assert_eq!(fx5.len(), 1);
+        assert_eq!(s5.audio.outputs[0].battery, Some(60));
     }
 }

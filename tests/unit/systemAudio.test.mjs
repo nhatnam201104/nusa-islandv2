@@ -71,25 +71,50 @@ function makeFakeStream({
     return target;
 }
 
-function makeFakeControl({state = 1, volMaxNorm = 65536, defaultSink = null, sinkInputs = []} = {}) {
+function makeFakeControl({
+    state = 1,
+    volMaxNorm = 65536,
+    defaultSink = null,
+    sinks = null,
+    sinkInputs = [],
+    uiDevices = new Map(),
+    uiDevicesById = new Map(),
+} = {}) {
     let streamsGetterCalled = false;
+    const changeOutputCalls = [];
+    const setDefaultSinkCalls = [];
     const control = makeSignalTarget({
         state,
         volMaxNorm,
         defaultSink,
+        sinks: sinks ?? (defaultSink ? [defaultSink] : []),
         sinkInputs,
+        changeOutputCalls,
+        setDefaultSinkCalls,
         get streamsGetterCalled() {
             return streamsGetterCalled;
         },
         get_state: () => control.state,
         get_vol_max_norm: () => control.volMaxNorm,
         get_default_sink: () => control.defaultSink,
+        get_sinks: () => control.sinks,
         get_sink_inputs: () => control.sinkInputs,
         get_streams: () => {
             streamsGetterCalled = true;
             return [];
         },
+        lookup_device_from_stream: stream => uiDevices.get(stream) ?? null,
+        lookup_output_id: id => uiDevicesById.get(id) ?? null,
+        change_output: uiDev => {
+            changeOutputCalls.push(uiDev);
+        },
+        set_default_sink: sink => {
+            setDefaultSinkCalls.push(sink);
+        },
         lookup_stream_id: id => {
+            const sink = control.sinks.find(s => s?.get_id?.() === id);
+            if (sink)
+                return sink;
             if (control.defaultSink?.get_id() === id)
                 return control.defaultSink;
             return control.sinkInputs.find(s => s.get_id() === id) ?? null;
@@ -174,6 +199,15 @@ test('mapMixerControlToAudioState uses get_sink_inputs(), guards volMaxNorm <= 0
             {id: 10, name: 'Firefox', volume: 0.5, muted: false, icon: 'firefox'},
             {id: 11, name: 'Spotify', volume: 1.5, muted: false, icon: 'spotify'},
             {id: 12, name: 'VLC', volume: 1.5, muted: false, icon: 'vlc'},
+        ],
+        outputs: [
+            {
+                id: 1,
+                name: 'Built-in Speakers',
+                origin: null,
+                icon: 'audio-card-symbolic',
+                active: true,
+            },
         ],
     });
 
@@ -359,4 +393,151 @@ test('shouldIncludeStream and mapMixerControlToAudioState handle GJS boolean pro
     const mapped = mapMixerControlToAudioState(control);
     assert.equal(mapped.apps.length, 1);
     assert.equal(mapped.apps[0].name, 'Chrome');
+});
+
+test('mapMixerControlToAudioState maps outputs via get_sinks() + lookup_device_from_stream() and deduplicates by id', () => {
+    const speakers = makeFakeStream({id: 1, name: 'alsa_spk', description: 'Speakers', icon: 'audio-card-symbolic'});
+    const headphones = makeFakeStream({id: 2, name: 'bluez_hp', description: 'Headphones', icon: 'audio-headset'});
+    const dupHeadphones = makeFakeStream({id: 20, name: 'dup', description: 'Dup', icon: 'audio-card'});
+
+    const ui1 = {
+        get_id: () => 101,
+        get_description: () => 'Built-in Speakers',
+        get_origin: () => 'Intel Audio',
+        get_icon_name: () => 'audio-speakers-symbolic',
+    };
+    const ui2 = {
+        get_id: () => 202,
+        get_description: () => 'Headphones',
+        get_origin: () => 'Sony WH-1000XM5',
+        get_icon_name: () => '',
+    };
+    const uiDup = {
+        get_id: () => 202,
+        get_description: () => 'Duplicate',
+        get_origin: () => 'DupOrigin',
+        get_icon_name: () => 'audio-card',
+    };
+
+    const control = makeFakeControl({
+        state: 1,
+        volMaxNorm: 65536,
+        defaultSink: headphones,
+        sinks: [speakers, headphones, dupHeadphones],
+        uiDevices: new Map([
+            [speakers, ui1],
+            [headphones, ui2],
+            [dupHeadphones, uiDup],
+        ]),
+    });
+
+    const mapped = mapMixerControlToAudioState(control);
+    assert.deepEqual(mapped.outputs, [
+        {
+            id: 101,
+            name: 'Built-in Speakers',
+            origin: 'Intel Audio',
+            icon: 'audio-speakers-symbolic',
+            active: false,
+        },
+        {
+            id: 202,
+            name: 'Headphones',
+            origin: 'Sony WH-1000XM5',
+            icon: 'audio-headset',
+            active: true,
+        },
+    ]);
+});
+
+test('output signals trigger audio_state updates and set_output prefers change_output() then falls back to set_default_sink()', () => {
+    const sink1 = makeFakeStream({id: 1, name: 'sink1', description: 'PrivateBuiltInSpeaker'});
+    const sink2 = makeFakeStream({id: 2, name: 'sink2', description: 'PrivateBtHeadphones'});
+    const ui1 = {
+        get_id: () => 501,
+        get_description: () => 'PrivateBuiltInSpeaker',
+        get_origin: () => 'SecretLaptop',
+        get_icon_name: () => 'audio-speakers-symbolic',
+    };
+    const ui2 = {
+        get_id: () => 502,
+        get_description: () => 'Headphones',
+        get_origin: () => 'SecretEarbuds',
+        get_icon_name: () => 'audio-headphones-symbolic',
+    };
+
+    const control = makeFakeControl({
+        state: 1,
+        volMaxNorm: 65536,
+        defaultSink: sink1,
+        sinks: [sink1, sink2],
+        uiDevices: new Map([[sink1, ui1], [sink2, ui2]]),
+        uiDevicesById: new Map([[501, ui1], [502, ui2]]),
+    });
+    const manual = makeManualScheduler();
+    const sent = [];
+    const {entries, log} = makeLog();
+
+    const feat = create({
+        send: m => sent.push(m),
+        log,
+        settings: null,
+        shell: {
+            Main: {
+                osdWindowManager: null,
+                overview: makeSignalTarget({visible: false}),
+                layoutManager: makeSignalTarget({primaryIndex: 0, primaryMonitor: {inFullscreen: false}}),
+            },
+            mixerControl: control,
+            scheduler: manual.scheduler,
+        },
+    });
+
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].outputs.length, 2);
+
+    // 3 tín hiệu output mới đều phải gom qua throttle để phát lại audio_state khi payload đổi.
+    control.defaultSink = sink2;
+    control.emit('active-output-update', 502);
+    assert.equal(manual.tasks.size, 1);
+    manual.runAll();
+    assert.equal(sent.length, 2);
+    assert.equal(sent[1].outputs[1].active, true);
+
+    const sink3 = makeFakeStream({id: 3, name: 'sink3', description: 'SecretMonitorHdmi'});
+    control.sinks = [sink1, sink2, sink3];
+    control.emit('output-added', 3);
+    manual.runAll();
+    assert.equal(sent.length, 3);
+    assert.equal(sent[2].outputs.length, 3);
+
+    control.sinks = [sink1, sink2];
+    control.emit('output-removed', 3);
+    manual.runAll();
+    assert.equal(sent.length, 4);
+    assert.equal(sent[3].outputs.length, 2);
+
+    // set_output với id tìm thấy qua lookup_output_id → gọi change_output(uiDev).
+    feat.onMessage({t: 'system.audio_cmd', cmd: 'set_output', id: 502});
+    assert.deepEqual(control.changeOutputCalls, [ui2]);
+    assert.equal(control.setDefaultSinkCalls.length, 0);
+
+    // set_output khi lookup_output_id trả null → fallback tìm sink theo id và gọi set_default_sink(sink).
+    feat.onMessage({t: 'system.audio_cmd', cmd: 'set_output', id: 2});
+    assert.deepEqual(control.setDefaultSinkCalls, [sink2]);
+
+    // id không hợp lệ hoặc không tồn tại → bỏ qua an toàn.
+    feat.onMessage({t: 'system.audio_cmd', cmd: 'set_output', id: -1});
+    feat.onMessage({t: 'system.audio_cmd', cmd: 'set_output', id: 9999});
+    assert.equal(control.changeOutputCalls.length, 1);
+    assert.equal(control.setDefaultSinkCalls.length, 1);
+
+    // Không rò tên thiết bị / origin ở log mức info trở lên.
+    const nonDebugLogs = entries.filter(([lvl]) => lvl !== 'debug').map(([, m]) => m).join('\n');
+    assert.equal(nonDebugLogs.includes('PrivateBuiltInSpeaker'), false);
+    assert.equal(nonDebugLogs.includes('PrivateBtHeadphones'), false);
+    assert.equal(nonDebugLogs.includes('SecretEarbuds'), false);
+    assert.equal(nonDebugLogs.includes('SecretMonitorHdmi'), false);
+
+    feat.destroy();
 });

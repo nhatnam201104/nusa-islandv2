@@ -6,6 +6,7 @@
 mod collapsed;
 mod meters;
 mod mixer;
+mod output;
 
 use std::cell::RefCell;
 
@@ -31,6 +32,7 @@ const CSS: &str = r#"
 
 .nusa-system .t11 { font-size: 13.75px; }
 .nusa-system .t12 { font-size: 15px; }
+.nusa-system .t13 { font-size: 16.25px; }
 .nusa-system .t15 { font-size: 18.75px; }
 .nusa-system .w5 { font-weight: 500; }
 .nusa-system .w6 { font-weight: 600; }
@@ -46,6 +48,10 @@ const CSS: &str = r#"
 .nusa-system .divider { background: rgba(255,255,255,0.10); }
 .nusa-system .mixer { background: rgba(255,255,255,0.07); border-radius: 999px; }
 .nusa-system .mixer-fill { background: rgba(255,255,255,0.13); border-radius: 999px; }
+.nusa-system .chip-dark { background: rgba(255,255,255,0.07); border-radius: 999px; }
+.nusa-system .chip-strong { background: rgba(255,255,255,0.16); border-radius: 999px; }
+.nusa-system .square-blue { background: #2f8cff; border-radius: 8.75px; }
+.nusa-system .square-grey { background: rgba(255,255,255,0.08); border-radius: 8.75px; }
 
 .nusa-system scrolledwindow,
 .nusa-system scrolledwindow > viewport {
@@ -82,6 +88,11 @@ pub(super) fn install_css(widget: &impl IsA<gtk::Widget>) {
 /// Dựng thanh OSD thu gọn `312 × 34` (phủ toàn thân `LayerWidgets::CollapsedBar`).
 pub(super) fn build_collapsed_bar(handle: SystemHandle) -> gtk::Widget {
     collapsed::build(handle)
+}
+
+/// Dựng màn chọn thiết bị đầu ra `View::MusicOutput` (`456 × 464` @ 1,25×, Mốc 3b).
+pub(super) fn build_music_output(handle: SystemHandle) -> gtk::Widget {
+    output::build(handle)
 }
 
 /// Dựng widget cho `HomeSlot::Mixer` hoặc `HomeSlot::Meters`.
@@ -215,4 +226,31 @@ pub(super) fn pt(x: f64, y: f64) -> graphene::Point {
 
 pub(super) fn rounded_rect(x: f64, y: f64, w: f64, h: f64, r: f64) -> gsk::RoundedRect {
     gsk::RoundedRect::from_rect(grect(x, y, w, h), r as f32)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn css_is_strictly_scoped_and_avoids_button_rules() {
+        for raw_line in CSS.lines() {
+            let line = raw_line.trim();
+            if line.is_empty() || !line.contains('{') {
+                continue;
+            }
+            let selector_part = line.split('{').next().unwrap_or("");
+            for sel in selector_part.split(',') {
+                let trimmed = sel.trim();
+                assert!(
+                    trimmed.starts_with(".nusa-system"),
+                    "selector không cô lập dưới .nusa-system: {trimmed}"
+                );
+                assert!(
+                    !trimmed.contains("button"),
+                    "không được dùng rule cho gtk::Button: {trimmed}"
+                );
+            }
+        }
+    }
 }

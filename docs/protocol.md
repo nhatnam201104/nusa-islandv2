@@ -79,7 +79,7 @@ Kế hoạch: `docs/milestone-2-plan.md` Ghi chú T1 (`media.state`, `media.cont
 
 ## system (Mốc 3)
 
-Kế hoạch: Mốc 3 (`system.*`, OSD và mixer).
+Kế hoạch: Mốc 3 (`system.*`, OSD và mixer) và Mốc 3b (`View::MusicOutput`).
 
 ### Extension → Rust (stdin — system)
 
@@ -87,7 +87,7 @@ Kế hoạch: Mốc 3 (`system.*`, OSD và mixer).
 | `t` | Trường | Ý nghĩa |
 |---|---|---|
 | `system.osd` | `kind: "volume"\|"mic"\|"brightness"`, `level: f64` (`[0.0, 1.5]`), `muted?: bool`, `icon?: string\|null`, `label?: string\|null` | OSD từ GNOME Shell (`OsdWindowManager`) đẩy vào notch thu gọn (1500 ms) |
-| `system.audio_state` | `master: AudioNode\|null`, `apps: AudioNode[]` (`{id: u32, name: string, volume: f64 [0.0, 1.5], muted: bool, icon?: string\|null}`) | Trạng thái loa chính và các ứng dụng phát âm (`Gvc`) cho ô `HomeSlot::Mixer` |
+| `system.audio_state` | `master: AudioNode\|null`, `apps: AudioNode[]` (`{id: u32, name: string, volume: f64 [0.0, 1.5], muted: bool, icon?: string\|null}`), `outputs?: AudioOutput[]` (`{id: u32, name: string, origin?: string\|null, icon?: string\|null, active: bool}`) | Trạng thái loa chính, các ứng dụng phát âm và danh sách thiết bị đầu ra (`Gvc`) cho `HomeSlot::Mixer` & `View::MusicOutput` |
 
 ### Rust → extension (stdout — system)
 
@@ -98,6 +98,7 @@ Kế hoạch: Mốc 3 (`system.*`, OSD và mixer).
 | `system.audio_cmd` | `cmd: "set_mute"`, `muted: bool` | Tắt/bật tiếng loa chính |
 | `system.audio_cmd` | `cmd: "set_stream_volume"`, `id: u32`, `volume: f64` | Đổi âm lượng một stream ứng dụng theo `id` |
 | `system.audio_cmd` | `cmd: "set_stream_mute"`, `id: u32`, `muted: bool` | Tắt/bật tiếng một stream ứng dụng theo `id` |
+| `system.audio_cmd` | `cmd: "set_output"`, `id: u32` | Chọn thiết bị đầu ra âm thanh mặc định theo `id` |
 
 ---
 

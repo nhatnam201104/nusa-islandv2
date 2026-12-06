@@ -99,6 +99,46 @@ export class SystemFakeBackend {
             icon: 'audio-speakers-symbolic',
             onCommand: recordCmd,
         });
+        this.headphonesSink = makeFakeStream({
+            id: 2,
+            name: 'nusa-fake-headphones',
+            description: 'Nusa Headphones',
+            volume: 45875, // ~70%
+            muted: false,
+            icon: 'audio-headphones-symbolic',
+            onCommand: recordCmd,
+        });
+        this.sinks = [this.masterSink, this.headphonesSink];
+
+        const makeFakeUiDevice = ({id, description, origin, icon, sink}) => ({
+            get_id: () => id,
+            get_description: () => description,
+            get_origin: () => origin,
+            get_icon_name: () => icon,
+            _sink: sink,
+        });
+        const uiSpeakers = makeFakeUiDevice({
+            id: 1,
+            description: 'Nusa Speakers',
+            origin: 'Built-in Audio',
+            icon: 'audio-speakers-symbolic',
+            sink: this.masterSink,
+        });
+        const uiHeadphones = makeFakeUiDevice({
+            id: 2,
+            description: 'Nusa Headphones',
+            origin: 'Nusa BT Audio',
+            icon: 'audio-headphones-symbolic',
+            sink: this.headphonesSink,
+        });
+        const uiByStream = new Map([
+            [this.masterSink, uiSpeakers],
+            [this.headphonesSink, uiHeadphones],
+        ]);
+        const uiById = new Map([
+            [1, uiSpeakers],
+            [2, uiHeadphones],
+        ]);
 
         this._presets = {
             'two-apps': () => [
@@ -118,14 +158,37 @@ export class SystemFakeBackend {
             state: 1,
             volMaxNorm: 65536,
             defaultSink: this.masterSink,
+            sinks: this.sinks,
             sinkInputs: this._presets['two-apps'](),
             get_state: () => this.control.state,
             get_vol_max_norm: () => this.control.volMaxNorm,
             get_default_sink: () => this.control.defaultSink,
+            get_sinks: () => this.control.sinks,
             get_sink_inputs: () => this.control.sinkInputs,
+            lookup_device_from_stream: stream => uiByStream.get(stream) ?? null,
+            lookup_output_id: id => uiById.get(id) ?? null,
+            change_output: uiDev => {
+                if (!uiDev?._sink)
+                    return false;
+                this.control.defaultSink = uiDev._sink;
+                recordCmd({type: 'output', id: uiDev.get_id()});
+                this.control.emit('default-sink-changed');
+                this.control.emit('active-output-update', uiDev.get_id());
+                return true;
+            },
+            set_default_sink: sink => {
+                if (!sink)
+                    return false;
+                this.control.defaultSink = sink;
+                recordCmd({type: 'output', id: sink.get_id()});
+                this.control.emit('default-sink-changed');
+                this.control.emit('active-output-update', sink.get_id());
+                return true;
+            },
             lookup_stream_id: id => {
-                if (this.control.defaultSink?.get_id() === id)
-                    return this.control.defaultSink;
+                const sink = this.control.sinks.find(s => s.get_id() === id);
+                if (sink)
+                    return sink;
                 return this.control.sinkInputs.find(s => s.get_id() === id) ?? null;
             },
         });

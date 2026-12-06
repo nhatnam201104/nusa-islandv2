@@ -22,8 +22,11 @@ pub(super) use self::meters::{CPU_SAMPLES, MetersSnapshot, RAM_SAMPLES};
 pub(super) use self::protocol::{AudioCmd, OsdKind, SystemIn, SystemOut};
 use self::service::SystemService;
 #[allow(unused_imports)]
-pub(super) use self::state::{AudioNode, AudioState, OsdDisplay, SystemEffect, SystemEvent, SystemState};
+pub(super) use self::state::{
+    AudioNode, AudioOutput, AudioState, OsdDisplay, SystemEffect, SystemEvent, SystemState,
+};
 use super::{Contributions, Feature, FeatureId, FeatureIn, FeatureOut, HomeSlot, Ports, ViewTarget};
+use crate::metrics::View;
 use crate::protocol::LogLevel;
 
 /// Tiền tố tên tin của feature: `system.<tên>` (nền chung Q1).
@@ -96,6 +99,13 @@ impl SystemHandle {
     pub(super) fn send_audio_cmd(&self, cmd: SystemOut) {
         apply_event(&self.core, SystemEvent::UserAudioCmd(cmd));
     }
+
+    pub(super) fn select_music_view(&self) {
+        let ports = { self.core.inner.borrow().ports.clone() };
+        if let Some(p) = ports {
+            (p.select)(View::Music);
+        }
+    }
 }
 
 /// Feature `system` đăng ký trong [`super::registry`].
@@ -131,7 +141,7 @@ impl Feature for System {
 
     fn contributions(&self) -> Contributions {
         Contributions {
-            views: Vec::new(),
+            views: vec![View::MusicOutput],
             home_slots: vec![HomeSlot::Mixer, HomeSlot::Meters],
             collapsed: true,
         }
@@ -139,6 +149,13 @@ impl Feature for System {
 
     fn collapsed_width(&self) -> Option<f64> {
         Some(crate::metrics::OSD_COLLAPSED_WIDTH)
+    }
+
+    fn build_view(&self, view: View) -> Option<gtk::Widget> {
+        match view {
+            View::MusicOutput => Some(view::build_music_output(self.handle())),
+            _ => None,
+        }
     }
 
     fn build_collapsed_bar(&self) -> Option<gtk::Widget> {
@@ -195,9 +212,14 @@ impl Feature for System {
                 icon: icon.clone(),
                 label: label.clone(),
             },
-            SystemIn::AudioState { master, apps } => SystemEvent::AudioState {
+            SystemIn::AudioState {
+                master,
+                apps,
+                outputs,
+            } => SystemEvent::AudioState {
                 master: master.clone(),
                 apps: apps.clone(),
+                outputs: outputs.clone(),
             },
         };
         apply_event(&self.core, event);
@@ -289,7 +311,7 @@ fn now_ms() -> u64 {
 mod tests {
     use super::*;
     use crate::feature::ActivityKind;
-    use crate::feature::system::protocol::AudioNode as WireAudioNode;
+    use crate::feature::system::protocol::{AudioNode as WireAudioNode, AudioOutput as WireAudioOutput};
 
     struct TestPorts {
         ports: Ports,
@@ -314,7 +336,7 @@ mod tests {
     fn contributions_and_collapsed_width_match_spec() {
         let sys = System::new();
         let c = sys.contributions();
-        assert!(c.views.is_empty());
+        assert_eq!(c.views, vec![View::MusicOutput]);
         assert_eq!(c.home_slots, vec![HomeSlot::Mixer, HomeSlot::Meters]);
         assert!(c.collapsed);
         assert_eq!(sys.collapsed_width(), Some(crate::metrics::OSD_COLLAPSED_WIDTH));
@@ -329,7 +351,11 @@ mod tests {
         let sys_rc = Rc::new(sys);
         let sys_in_port = Rc::clone(&sys_rc);
 
-        // Giả lập Ports::activity gọi ngược lại vào System (tương tự Controller -> set_active).
+        let selected = Rc::new(RefCell::new(Vec::new()));
+        let selected_c = Rc::clone(&selected);
+        let handle_sel = handle.clone();
+
+        // Giả lập Ports::activity và Ports::select gọi ngược lại vào System (tương tự Controller).
         let reentrant_ports = Ports {
             send: ports.send,
             log: ports.log,
@@ -338,7 +364,10 @@ mod tests {
                 sys_in_port.set_visible(true);
                 let _ = handle_obs.current_osd();
             }),
-            select: ports.select,
+            select: Rc::new(move |v| {
+                selected_c.borrow_mut().push(v);
+                let _ = handle_sel.current_audio();
+            }),
         };
         sys_rc.start(reentrant_ports);
 
@@ -381,8 +410,19 @@ mod tests {
                 icon: None,
             }),
             apps: vec![],
+            outputs: vec![WireAudioOutput {
+                id: 1,
+                name: "Speakers".into(),
+                origin: Some("Built-in".into()),
+                icon: Some("audio-speakers-symbolic".into()),
+                active: true,
+            }],
         }));
         assert!(seen_audio.borrow().is_some());
+        assert_eq!(handle.current_audio().outputs.len(), 1);
+
+        handle.select_music_view();
+        assert_eq!(*selected.borrow(), vec![View::Music]);
 
         // Kích hoạt Meters → lấy mẫu ngay 1 lần và không panic; tắt ngay để không rò timer.
         sys_rc.set_active(ViewTarget::HomeSlot(HomeSlot::Meters), true);
