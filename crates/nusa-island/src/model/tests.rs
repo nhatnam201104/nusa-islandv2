@@ -510,16 +510,14 @@ mod content {
         );
         assert_eq!(m.collapsed_outline_for(FeatureId::System), expected_wide);
 
-        // Khi ghép thanh: OSD mở rộng viên nang, Media vẫn giữ cỡ dock.
+        // Khi ghép thanh: OSD giữ nguyên cỡ viên nang để không tràn sang hai cụm bên của top bar.
         let dock = DockSize { w: 275, h: 32 };
         let (docked, _) = m.handle(&Inbound::Dock(Some(dock)));
-        assert_eq!(
-            docked.target_outline().width,
-            crate::metrics::OSD_COLLAPSED_WIDTH
-        );
+        assert_eq!(docked.target_outline(), Outline::docked(dock));
         assert_eq!(docked.collapsed_outline_for(FeatureId::Media).width, 275.0);
+        assert_eq!(docked.collapsed_outline_for(FeatureId::System).width, 275.0);
 
-        // Hết hạn OSD -> co về Media 290 px (hoặc 275 px khi ghép thanh).
+        // Hết hạn OSD -> co về Media 290 px (hoặc giữ 275 px khi ghép thanh).
         let (m, _) = m.expire_activity(1600);
         assert_eq!(m.target_outline(), Outline::collapsed());
         let (docked, _) = docked.expire_activity(1600);

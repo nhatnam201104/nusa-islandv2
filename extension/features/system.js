@@ -103,7 +103,13 @@ export function shouldTakeoverOsd({
 export function shouldIncludeStream(stream) {
     if (!stream)
         return false;
-    return !stream.is_event_stream?.() && !stream.is_virtual?.();
+    const isEvent = typeof stream.is_event_stream === 'function'
+        ? stream.is_event_stream()
+        : Boolean(stream.is_event_stream);
+    const isVirtual = typeof stream.is_virtual === 'function'
+        ? stream.is_virtual()
+        : Boolean(stream.is_virtual);
+    return !isEvent && !isVirtual;
 }
 
 /**

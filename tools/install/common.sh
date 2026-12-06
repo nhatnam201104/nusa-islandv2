@@ -15,7 +15,7 @@ readonly CACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/nusa-island"
 readonly EXTENSION_FILES=(
     metadata.json extension.js session.js clientProcess.js notchLayer.js glass.js
     visibility.js revealPolicy.js revealController.js edgeBarrier.js panelClock.js panelDock.js
-    featureRouter.js
+    panelSync.js featureRouter.js
     features/index.js features/media.js features/system.js features/clipboard.js features/lockscreen.js
 )
 

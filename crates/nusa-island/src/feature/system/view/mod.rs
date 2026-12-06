@@ -41,7 +41,7 @@ const CSS: &str = r#"
 .nusa-system .green { color: #3ddc84; }
 .nusa-system .amber { color: #f2b84b; }
 
-.nusa-system .osd-bar { padding-left: 15px; padding-right: 15px; }
+.nusa-system.osd-bar, .nusa-system .osd-bar { padding-left: 16px; padding-right: 16px; }
 .nusa-system .meter { background: rgba(255,255,255,0.055); border-radius: 17.5px; }
 .nusa-system .divider { background: rgba(255,255,255,0.10); }
 .nusa-system .mixer { background: rgba(255,255,255,0.07); border-radius: 999px; }

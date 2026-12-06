@@ -8,6 +8,7 @@
 //   panel mở rộng bị lệch theo vị trí viên nang trên thanh).
 
 import Gio from 'gi://Gio';
+import GLib from 'gi://GLib';
 import Meta from 'gi://Meta';
 import St from 'gi://St';
 
@@ -22,6 +23,7 @@ export const DOCKED_PILL_WIDTH = 275;
 const SLOT_GAP = 10;
 // Thanh lộ ra quá nửa thì chuyển sang ghép, để đổi hình dạng giữa lúc thanh đang trượt.
 const DOCK_THRESHOLD = 0.5;
+const SLIDE_RESET_MS = 420;
 
 export class PanelDock {
     /**
@@ -40,7 +42,10 @@ export class PanelDock {
         this._size = null;
         this._offset = {dx: 0, dy: 0};
         this._isExpanded = false;
+        this._unifiedAutohide = false;
+        this._isPanelRevealed = false;
         this._laterId = 0;
+        this._resetOffsetTimerId = 0;
 
         this._slot = new St.Widget({name: 'nusaNotchSlot', width: DOCKED_PILL_WIDTH + 2 * SLOT_GAP});
         Main.panel._centerBox.add_child(this._slot);
@@ -50,6 +55,7 @@ export class PanelDock {
             this._connect(panelBox, `notify::${prop}`, () => this.sync());
         this._connect(Main.panel, 'notify::allocation', () => this.sync());
         this._connect(this._slot, 'notify::allocation', () => this.sync());
+        this._connect(this._slot, 'notify::mapped', () => this.sync());
         this._connect(Main.extensionManager, 'extension-state-changed', (_m, ext) => {
             if (ext.uuid === LIQUID_GLASS_UUID)
                 this._watchLiquidGlass();
@@ -60,6 +66,20 @@ export class PanelDock {
     /** `{w, h}` của viên nang khi đang ghép, null khi dính mép trên. */
     get size() {
         return this._size;
+    }
+
+    /** Thanh đang lộ quá nửa (`revealed > DOCK_THRESHOLD`). */
+    get isPanelRevealed() {
+        return this._isPanelRevealed;
+    }
+
+    /** Khi bật cùng hidetopbar: trượt viên nang theo 1:1 ngay từ đầu/cuối hành trình thanh. */
+    setUnifiedAutohide(enabled) {
+        const next = Boolean(enabled);
+        if (this._unifiedAutohide === next)
+            return;
+        this._unifiedAutohide = next;
+        this.sync();
     }
 
     /** Vùng chữ nhật của viên nang khi ghép trên thanh, null nếu thanh ẩn hoặc chưa có allocation. */
@@ -87,22 +107,42 @@ export class PanelDock {
     sync() {
         // Panel vừa hiện lại (sau fullscreen, sau hidetopbar) chưa có allocation, và notify::allocation
         // không bắn lại nếu box không đổi (bẫy 8 của spike): hẹn sync trước khung kế tiếp.
-        if (Main.layoutManager.panelBox.visible && !this._slot.has_allocation()) {
+        if (Main.layoutManager.panelBox.visible && this._slot.mapped && !this._slot.has_allocation()) {
             this._syncBeforeRedraw();
             return;
         }
         const geometry = this._capsuleGeometry();
-        const isDocked = geometry !== null && geometry.revealed > DOCK_THRESHOLD;
+        const prevSize = this._size;
+        const prevRevealed = this._isPanelRevealed;
+        const isDocked = geometry !== null && (this._unifiedAutohide ? geometry.revealed > 0.02 : geometry.revealed > DOCK_THRESHOLD);
+        const isPanelRevealed = this._unifiedAutohide ? isDocked : (geometry !== null && geometry.revealed > DOCK_THRESHOLD);
         const size = isDocked ? {w: DOCKED_PILL_WIDTH, h: Math.round(geometry.height)} : null;
-        const changed = size?.w !== this._size?.w || size?.h !== this._size?.h;
+        const changed = size?.w !== prevSize?.w || size?.h !== prevSize?.h || isPanelRevealed !== prevRevealed;
         this._size = size;
-        this._offset = isDocked ? {dx: geometry.dx, dy: Math.max(0, geometry.dy)} : {dx: 0, dy: 0};
+        this._isPanelRevealed = isPanelRevealed;
+        if (isDocked) {
+            this._cancelResetOffsetTimer();
+            this._offset = {
+                dx: geometry.dx,
+                dy: this._unifiedAutohide ? geometry.dy : Math.max(0, geometry.dy),
+            };
+        } else if (this._unifiedAutohide && prevSize !== null) {
+            // Thanh vừa ẩn khỏi màn hình: giữ layer ngoài mép trên trong lúc client hoàn tất thu về 0
+            // rồi mới trả translation về 0, tránh khung cuối thoáng hiện ở y = 0.
+            const offscreenDy = Math.min(this._offset.dy, -(Main.panel?.height || 38));
+            this._offset = {dx: 0, dy: offscreenDy};
+            this._scheduleResetOffset();
+        } else {
+            this._cancelResetOffsetTimer();
+            this._offset = {dx: 0, dy: 0};
+        }
         this._applyTranslation();
         if (changed)
             this._onChange(size);
     }
 
     destroy() {
+        this._cancelResetOffsetTimer();
         if (this._laterId)
             global.compositor.get_laters().remove(this._laterId);
         this._laterId = 0;
@@ -113,6 +153,24 @@ export class PanelDock {
         this._layer.translation_y = 0;
         this._slot.destroy();
         this._slot = null;
+    }
+
+    _scheduleResetOffset() {
+        this._cancelResetOffsetTimer();
+        this._resetOffsetTimerId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, SLIDE_RESET_MS, () => {
+            this._resetOffsetTimerId = 0;
+            if (this._size === null) {
+                this._offset = {dx: 0, dy: 0};
+                this._applyTranslation();
+            }
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
+    _cancelResetOffsetTimer() {
+        if (this._resetOffsetTimerId)
+            GLib.source_remove(this._resetOffsetTimerId);
+        this._resetOffsetTimerId = 0;
     }
 
     _applyTranslation() {

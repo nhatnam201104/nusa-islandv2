@@ -129,7 +129,7 @@ fn clamp_collapsed_width_handles_bounds_and_non_finite() {
 }
 
 #[test]
-fn collapsed_outline_widens_edge_and_docked_without_shrinking_dock() {
+fn collapsed_outline_widens_edge_and_keeps_docked_capsule_width() {
     assert_eq!(collapsed_outline(None, None), Outline::collapsed());
     assert_eq!(
         collapsed_outline(None, Some(OSD_COLLAPSED_WIDTH)),
@@ -140,9 +140,10 @@ fn collapsed_outline_widens_edge_and_docked_without_shrinking_dock() {
         collapsed_outline(Some(small_dock), None),
         Outline::docked(small_dock)
     );
-    let wide_dock = collapsed_outline(Some(small_dock), Some(OSD_COLLAPSED_WIDTH));
-    assert_eq!((wide_dock.width, wide_dock.height), (OSD_COLLAPSED_WIDTH, 32.0));
-    assert_eq!((wide_dock.ear, wide_dock.top_radius), (0.0, 16.0));
+    let docked_osd = collapsed_outline(Some(small_dock), Some(OSD_COLLAPSED_WIDTH));
+    assert_eq!(docked_osd, Outline::docked(small_dock));
+    assert_eq!((docked_osd.width, docked_osd.height), (275.0, 32.0));
+    assert_eq!((docked_osd.ear, docked_osd.top_radius), (0.0, 16.0));
     let big_dock = DockSize { w: 440, h: 32 };
     assert_eq!(
         collapsed_outline(Some(big_dock), Some(OSD_COLLAPSED_WIDTH)).width,

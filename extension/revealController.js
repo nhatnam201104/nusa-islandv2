@@ -33,10 +33,12 @@ export class RevealController {
      * @param {object} params.config
      * @param {(msg: object) => void} params.send
      * @param {boolean} params.visible layer có đang hiện lúc khởi tạo
+     * @param {((state: object) => void)|null} [params.onStateChange]
      */
-    constructor({config, send, visible}) {
+    constructor({config, send, visible, onStateChange = null}) {
         this._config = normalizeConfig(config);
         this._send = send;
+        this._onStateChange = onStateChange;
         this._state = Object.freeze({...INITIAL_STATE, visible});
         this._hideTimerId = 0;
         this._revealTimerId = 0;
@@ -93,9 +95,12 @@ export class RevealController {
     }
 
     _dispatch(event) {
-        const {state, actions} = reduce(this._state, event, this._config);
+        const prevState = this._state;
+        const {state, actions} = reduce(prevState, event, this._config);
         this._state = state;
         actions.forEach(action => this._apply(action));
+        if (state !== prevState)
+            this._onStateChange?.(this._state);
     }
 
     _apply(action) {

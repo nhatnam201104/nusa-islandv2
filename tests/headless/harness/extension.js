@@ -54,6 +54,22 @@ function isInLayer(layer, win) {
     return Boolean(layer && actor && layer.contains(actor));
 }
 
+function loadHidetopbarSettings() {
+    const ext = Main.extensionManager.lookup('hidetopbar@mathieu.bidon.ca');
+    if (!ext)
+        return null;
+    try {
+        const id = ext.metadata['settings-schema'] ?? `org.gnome.shell.extensions.${ext.uuid}`;
+        const dir = ext.dir.get_child('schemas');
+        const source = Gio.SettingsSchemaSource.new_from_directory(
+            dir.get_path(), Gio.SettingsSchemaSource.get_default(), false);
+        const schema = source.lookup(id, true);
+        return schema ? new Gio.Settings({settings_schema: schema}) : null;
+    } catch {
+        return null;
+    }
+}
+
 class Run {
     constructor(outDir, harnessDir) {
         this._outDir = outDir;
@@ -86,33 +102,46 @@ class Run {
         const m = P.monitor();
         this.check('pinnedAtTopCenter', ready.frameRect?.y === 0 &&
             ready.frameRect.x + ready.frameRect.w / 2 === m.x + m.width / 2);
-        this.check('dockTypeHiddenFromLists', ready.windowType === 'DOCK' && ready.skipTaskbar && !ready.inTabList);
+        this.check('dockTypeHiddenFromLists', ready.windowType === 'NOTIFICATION' && ready.skipTaskbar && !ready.inTabList);
         this.check('onAllWorkspaces', ready.onAllWorkspaces);
         this.check('actorInLayerAbovePanel', ready.actorInLayer && ready.layerAbovePanel);
-        this.check('idleIsHiddenAndClickThrough', ready.pick.pill !== 'notch' && ready.pick.body !== 'notch' &&
-            !ready.session.reveal.revealed);
+        const expectDockedReady = ready.session.isAutohidePanel && ready.session.dock !== null;
+        this.check('idleIsHiddenAndClickThrough', expectDockedReady
+            ? (ready.session.reveal.revealed && ready.session.reveal.reason === 'panel' &&
+                ready.pick.body !== 'notch' && ready.pick.outside !== 'notch')
+            : (ready.pick.pill !== 'notch' && ready.pick.body !== 'notch' &&
+                !ready.session.reveal.revealed));
         this.check('clockMovedRight', ready.clock === 'right');
 
         this.pointer = await VirtualPointer.create(this.sleep);
-        const steps = ready.session.isAutohidePanel ? autohideSteps : edgeSteps;
+        const hidetopbarSettings = ready.session.isAutohidePanel ? loadHidetopbarSettings() : null;
+        const origIntellihide = hidetopbarSettings?.get_boolean('enable-intellihide') ?? true;
         this._timings.revealMode = ready.session.isAutohidePanel ? 'hidetopbar' : 'edge-barrier';
-        await steps(this);
-        if (GLib.getenv('NUSA_DEMO') === '1')
-            await foundationSteps(this);
-        else
-            await noDemoSteps(this);
-        for (const step of [...mediaSteps, ...systemSteps, ...clipboardSteps, ...lockscreenSteps])
-            await step(this);
-        await glassSteps(this);
+        try {
+            if (ready.session.isAutohidePanel)
+                await autohideSteps(this, hidetopbarSettings);
+            else
+                await edgeSteps(this);
+            if (GLib.getenv('NUSA_DEMO') === '1')
+                await foundationSteps(this);
+            else
+                await noDemoSteps(this);
+            for (const step of [...mediaSteps, ...systemSteps, ...clipboardSteps, ...lockscreenSteps])
+                await step(this);
+            await glassSteps(this);
 
-        await this._overviewAndFullscreen();
-        await this._panelReadd();
-        await this._crashAndWaitRespawn();
-        await this.probe('09-after-crash');
-        this.check('respawnPinned', this._probes.at(-1).actorInLayer && this._probes.at(-1).frameRect?.y === 0);
+            await this._overviewAndFullscreen();
+            await this._panelReadd();
+            await this._crashAndWaitRespawn();
+            await this.probe('09-after-crash');
+            this.check('respawnPinned', this._probes.at(-1).actorInLayer && this._probes.at(-1).frameRect?.y === 0);
 
-        await this._cycleEnableDisable();
-        this._checks.scenarioCompleted = true;
+            await this._cycleEnableDisable();
+            this._checks.scenarioCompleted = true;
+        } finally {
+            if (hidetopbarSettings)
+                hidetopbarSettings.set_boolean('enable-intellihide', origIntellihide);
+        }
     }
 
     // ---------- các bước chung ----------
@@ -247,7 +276,7 @@ class Run {
         const win = P.notchWindow();
         const rect = win?.get_frame_rect();
         const layer = P.layerActor();
-        const tabList = global.display.get_tab_list(Meta.TabList.NORMAL_ALL, null);
+        const tabList = global.display.get_tab_list(Meta.TabList.NORMAL, null);
         const record = {
             label,
             frameRect: rect ? {x: rect.x, y: rect.y, w: rect.width, h: rect.height} : null,

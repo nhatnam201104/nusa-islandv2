@@ -9,7 +9,7 @@ use gtk::prelude::*;
 
 use super::{CSS_ROOT, GskCanvas, install_css, make_label, rgba, rounded_rect, grect};
 use crate::feature::system::{OsdDisplay, OsdKind, SystemHandle};
-use crate::metrics::{OSD_COLLAPSED_WIDTH, pt_i32};
+use crate::metrics::pt_i32;
 
 const OSD_ICON_SIZE: i32 = pt_i32(16.0);
 const OSD_SPACING: i32 = pt_i32(10.0);
@@ -19,7 +19,7 @@ pub(super) fn build(handle: SystemHandle) -> gtk::Widget {
     let root = gtk::Box::new(gtk::Orientation::Horizontal, OSD_SPACING);
     root.add_css_class(CSS_ROOT);
     root.add_css_class("osd-bar");
-    root.set_size_request(OSD_COLLAPSED_WIDTH as i32, -1);
+    root.set_overflow(gtk::Overflow::Hidden);
     install_css(&root);
 
     let icon = gtk::Image::from_icon_name("audio-volume-medium-symbolic");

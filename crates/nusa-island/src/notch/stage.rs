@@ -195,8 +195,17 @@ impl Stage {
             self.queue_draw();
         }
         let anim = imp.anim.get();
+        let current_outline = anim.outline.value();
+        let seed_outline = if !current_outline.is_drawable() && !target.is_tabbar_shown {
+            Tween::settled(Outline {
+                width: target.outline.width,
+                ..current_outline
+            })
+        } else {
+            anim.outline
+        };
         let next = Anim {
-            outline: anim.outline.retarget(target.outline),
+            outline: seed_outline.retarget(target.outline),
             tab_alpha: anim
                 .tab_alpha
                 .retarget(if target.is_tabbar_shown { 1.0 } else { 0.0 }),

@@ -108,22 +108,28 @@ async function runSystemScenario(run) {
 
     const backend = new SystemFakeBackend();
     try {
-        // 1. OSD khi notch ẩn -> mở rộng 390 × 43 (> 300 px) trong 1500 ms rồi ẩn sau hide-delay.
+        // 1. OSD khi notch ẩn -> hiện 390 × 43 khi dính mép hoặc vừa khít viên nang 275 px khi ghép thanh (cùng hidetopbar).
         backend.resetCounters();
         backend.triggerOsd({iconName: 'audio-volume-medium-symbolic', label: 'Headphones', level: 0.65});
         const osdReveal = await run.waitPick(P.PILL, true, 1500);
         await run.sleep(MOTION_MS + 80);
 
-        const wideLeft = P.pickAt({dx: 515, dy: 20});
-        const wideRight = P.pickAt({dx: 865, dy: 20});
+        const isDocked = P.session().debugState.dock !== null;
+        const isAutohide = P.session().debugState.isAutohidePanel;
+        const wideLeft = P.pickAt({dx: 515, dy: isDocked ? 16 : 20});
+        const wideRight = P.pickAt({dx: 865, dy: isDocked ? 16 : 20});
+        const boundsOk = isDocked
+            ? (P.pickAt(P.PILL) === 'notch' && wideLeft !== 'notch' && wideRight !== 'notch')
+            : (wideLeft === 'notch' && wideRight === 'notch');
+        const unifiedPanelOk = !isAutohide || (isDocked && Main.layoutManager.panelBox.visible);
         const primaryIdx = Main.layoutManager.primaryIndex ?? 0;
         const suppressedNative = backend.nativeShowCalls.filter(c => c.monitorIndex === primaryIdx).length === 0 &&
             backend.nativeCancelCalls.includes(primaryIdx);
-        run.timing('systemOsdWide', {revealMs: osdReveal.ms, wideLeft, wideRight, suppressedNative});
+        run.timing('systemOsdWide', {revealMs: osdReveal.ms, isDocked, wideLeft, wideRight, suppressedNative});
         run.check('systemOsdExpandsWideAndSuppressesNative',
             osdReveal.ok &&
-            wideLeft === 'notch' &&
-            wideRight === 'notch' &&
+            boundsOk &&
+            unifiedPanelOk &&
             P.session().debugState.reveal.activity === true &&
             suppressedNative);
 

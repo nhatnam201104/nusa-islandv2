@@ -9,6 +9,7 @@ import Shell from 'gi://Shell';
 import * as Layout from 'resource:///org/gnome/shell/ui/layout.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
+import {PlainClient} from './plainClient.js';
 import * as P from './probes.js';
 
 const HIDE_DELAY_MS = 1000; // khoá hide-delay mặc định
@@ -159,15 +160,45 @@ export async function edgeSteps(run) {
     }
 }
 
-/** @param {object} run */
-export async function autohideSteps(run) {
+/** @param {object} run @param {object|null} [hidetopbarSettings] */
+export async function autohideSteps(run, hidetopbarSettings = null) {
     const {panelBox} = Main.layoutManager;
     const settings = getSettings();
     const origHoverExpand = settings?.get_boolean('hover-expand') ?? true;
 
     try {
-        await run.waitFor(() => P.session().debugState.dock === null, 'hidetopbar to hide the panel', 5000)
-            .catch(() => {});
+        if (hidetopbarSettings?.get_boolean('enable-intellihide')) {
+            await run.waitFor(() => P.session().debugState.dock !== null &&
+                P.session().debugState.reveal.revealed, 'unified bar shown when desktop clear', 5000);
+            const clearShown = P.session().debugState.dock !== null &&
+                P.session().debugState.reveal.revealed;
+
+            let overlapHidden = false;
+            const plain = new PlainClient(GLib.build_filenamev([run.harnessDir, 'plainWindow.py']));
+            try {
+                await run.waitFor(() => plain.isShown(), 'plain window for intellihide test');
+                const m = P.monitor();
+                plain.window.move_resize_frame(true, m.x, m.y, m.width, 300);
+                await run.waitFor(() => P.session().debugState.dock === null &&
+                    !P.session().debugState.reveal.revealed, 'hidetopbar hides unified bar on overlap', 5000);
+                overlapHidden = P.session().debugState.dock === null &&
+                    !P.session().debugState.reveal.revealed;
+            } finally {
+                plain.destroy();
+            }
+
+            await run.waitFor(() => P.session().debugState.dock !== null &&
+                P.session().debugState.reveal.revealed, 'unified bar returns when window closes', 5000);
+            const restoredShown = P.session().debugState.dock !== null &&
+                P.session().debugState.reveal.revealed;
+            run.check('intellihideShowsWhenClearAndHidesOnOverlap',
+                clearShown && overlapHidden && restoredShown);
+
+            hidetopbarSettings.set_boolean('enable-intellihide', false);
+        }
+
+        await run.waitFor(() => P.session().debugState.dock === null &&
+            !P.session().debugState.reveal.revealed, 'hidetopbar to hide the panel', 5000);
         run.check('noOwnBarrierWithHidetopbar', !P.session().debugState.hasEdgeBarrier);
 
         // S14: hai rào chồng nhau ở mép trên có cùng nhận hit không?
@@ -191,6 +222,43 @@ export async function autohideSteps(run) {
         settings?.set_boolean('hover-expand', true);
         await run.sleep(COOLDOWN_MS + 200);
         await expandAndRelease(run, '03');
+
+        // Hover nhẹ vào dải giữa mép trên khi thanh đang ẩn -> hiện cả thanh + notch, giữ chuột -> mở rộng,
+        // đưa chuột xuống thân panel -> vẫn giữ top bar không tụt mất, rời chuột -> cả hai cùng ẩn.
+        await run.waitFor(() => P.session().debugState.dock === null &&
+            !P.session().debugState.reveal.revealed, 'conceal before gentle hover', 4000);
+        await run.sleep(COOLDOWN_MS + 200);
+        run.pointer.moveTo(run.centerX(), P.monitor().y);
+        await run.waitFor(
+            () => P.session()?.debugState?.reveal?.revealed === true &&
+                P.session()?.debugState?.dock !== null &&
+                panelBox.visible &&
+                panelBox.y === P.monitor().y,
+            'gentle top-center hover reveals unified bar',
+            2000,
+        );
+        const step1UnifiedOk = P.session().debugState.reveal.revealed === true &&
+            P.session().debugState.dock !== null &&
+            panelBox.visible;
+        run.pointer.moveTo(...P.screenPoint(P.PILL));
+        await run.waitFor(
+            () => P.session()?.debugState?.reveal?.expanded === true &&
+                P.session()?.debugState?.state?.view === 'home',
+            'step 2 hover expands home from gentle reveal',
+            2000,
+        );
+        run.pointer.moveTo(...P.screenPoint(P.BODY));
+        await run.sleep(500);
+        const panelHeldOnExpandedBody = panelBox.visible && panelBox.y === P.monitor().y;
+        run.moveAway();
+        const gentleGone = await run.waitPick(P.PILL, false, COLLAPSE_AFTER_LEAVE_MS + HIDE_DELAY_MS + 2000);
+        await run.waitFor(
+            () => P.session().debugState.dock === null && !P.session().debugState.reveal.revealed && !panelBox.visible,
+            'unified bar conceals together after leave',
+            3000,
+        );
+        run.check('autohideGentleHoverSyncsPanelAndExpands',
+            step1UnifiedOk && panelHeldOnExpandedBody && gentleGone.ok && !panelBox.visible);
     } finally {
         settings?.set_boolean('hover-expand', origHoverExpand);
     }

@@ -96,8 +96,12 @@ export class NotchLayer {
     _pin(win, client) {
         if (this._isDestroyed || win !== this._window)
             return;
-        win.set_type?.(Meta.WindowType.DOCK);
-        // Overview và Alt-Tab lọc theo skip_taskbar; DOCK ra khỏi tab list của Mutter.
+        win.set_type?.(Meta.WindowType.NOTIFICATION);
+        if (win.override_constraints && Meta.WindowConstraint?.NONE !== undefined) {
+            const none = Meta.WindowConstraint.NONE;
+            win.override_constraints(none, none, none, none);
+        }
+        // Overview và Alt-Tab lọc theo skip_taskbar; NOTIFICATION ra khỏi tab list của Mutter.
         if (win.hide_from_window_list)
             win.hide_from_window_list();
         else

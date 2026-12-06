@@ -140,6 +140,7 @@ export const steps = [
                     .catch(() => {});
             }
             await waitConcealed(run);
+            await run.sleep(550);
 
             // 1. Player giả Playing → giữ ẩn mặc định; chủ động hiện bằng con trỏ thấy ảnh bìa và sóng nhạc.
             player1 = new FakeMprisPlayer({

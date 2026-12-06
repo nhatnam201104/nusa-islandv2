@@ -317,19 +317,16 @@ pub fn clamp_collapsed_width(width: f64) -> Option<f64> {
         .then(|| width.clamp(COLLAPSED.width, MAX_COLLAPSED_WIDTH))
 }
 
-/// Hình thu gọn (dính mép hoặc viên nang ghép thanh) cho một feature có hoặc không có bề rộng
-/// riêng. Khi ghép thanh, bề rộng không nhỏ hơn viên nang `dock`.
+/// Hình thu gọn (dính mép hoặc viên nang ghép thanh). Khi chưa ghép thanh, áp dụng bề rộng
+/// riêng của feature nếu có (vd. OSD Mốc 3); khi đã ghép vào top bar (`dock`), giữ đúng cỡ
+/// viên nang để không tràn sang hai cụm bên của thanh.
 pub fn collapsed_outline(dock: Option<DockSize>, custom_width: Option<f64>) -> Outline {
-    let width = custom_width.and_then(clamp_collapsed_width);
-    match (dock, width) {
-        (None, None) => Outline::collapsed(),
-        (None, Some(w)) => Outline::collapsed_wide(w),
-        (Some(dock), None) => Outline::docked(dock),
-        (Some(dock), Some(w)) => {
-            let mut o = Outline::docked(dock);
-            o.width = o.width.max(w);
-            o
-        }
+    match dock {
+        Some(dock) => Outline::docked(dock),
+        None => match custom_width.and_then(clamp_collapsed_width) {
+            Some(w) => Outline::collapsed_wide(w),
+            None => Outline::collapsed(),
+        },
     }
 }
 

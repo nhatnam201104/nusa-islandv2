@@ -2,6 +2,7 @@
 // Mọi thành phần được tạo trong constructor và gỡ theo thứ tự ngược lại trong destroy().
 
 import Clutter from 'gi://Clutter';
+import Meta from 'gi://Meta';
 import Shell from 'gi://Shell';
 
 import {ExtensionState} from 'resource:///org/gnome/shell/misc/extensionUtils.js';
@@ -15,6 +16,7 @@ import {GlassLayer} from './glass.js';
 import {NotchLayer} from './notchLayer.js';
 import {PanelClock} from './panelClock.js';
 import {PanelDock} from './panelDock.js';
+import {PanelSync} from './panelSync.js';
 import {RevealController} from './revealController.js';
 import {isInTopCenterStrip, isPointInRect} from './revealPolicy.js';
 import {Visibility} from './visibility.js';
@@ -22,6 +24,7 @@ import {Visibility} from './visibility.js';
 const HIDETOPBAR_UUID = 'hidetopbar@mathieu.bidon.ca';
 // Bằng bề ngang notch thu gọn (COLLAPSED trong crates/nusa-island/src/metrics.rs, 232 pt @ 1,25×).
 const EDGE_BARRIER_WIDTH = 290;
+const HIDDEN_TOP_STRIP_HEIGHT = 4;
 const BUTTON_MASK = Clutter.ModifierType.BUTTON1_MASK |
     Clutter.ModifierType.BUTTON2_MASK |
     Clutter.ModifierType.BUTTON3_MASK;
@@ -42,6 +45,7 @@ export class NotchSession {
         this._lastGlass = null;
         this._clientState = {expanded: false, view: 'hidden'};
         this._edgeBarrier = null;
+        this._hiddenHoverWatch = null;
         this._isAutohidePanel = false;
         this._lastClientHomeSlots = null;
         this._panelSignals = [];
@@ -69,10 +73,15 @@ export class NotchSession {
         });
         this._visibility = new Visibility({onChange: visible => this._onVisibleChanged(visible)});
         this._layer.setShown(this._visibility.visible);
+        this._panelSync = new PanelSync({
+            onHoldChange: () => this._reveal.panel(this._isPanelShown()),
+            log,
+        });
         this._reveal = new RevealController({
             config,
             send: msg => this._client.send(msg),
             visible: this._visibility.visible,
+            onStateChange: () => this._syncPanelHold(),
         });
         this._clock = new PanelClock({log});
         this._dock = new PanelDock({
@@ -138,6 +147,7 @@ export class NotchSession {
 
     destroy() {
         this._features.destroy();
+        this._disconnectHiddenTopHoverWatch();
         this._panelSignals.forEach(([obj, id]) => obj.disconnect(id));
         this._panelSignals = [];
         if (this._homeSlotsChangedId && this._settings)
@@ -147,6 +157,8 @@ export class NotchSession {
         Main.extensionManager.disconnect(this._extensionStateId);
         this._edgeBarrier?.destroy();
         this._edgeBarrier = null;
+        this._panelSync?.destroy();
+        this._panelSync = null;
         this._reveal.destroy();
         this._visibility.destroy();
         this._dock.destroy();
@@ -159,26 +171,82 @@ export class NotchSession {
     }
 
     // Có hidetopbar thì dùng rào của nó: thanh trượt xuống là tín hiệu hiện (quyết định 10a, S14).
-    // Không có thì tự dựng rào ở giữa mép trên.
+    // Theo dõi mép trên qua CursorTracker chỉ khi thanh đang ẩn; không có hidetopbar thì dựng rào riêng.
     _syncAutohidePanel() {
         const ext = Main.extensionManager.lookup(HIDETOPBAR_UUID);
         this._isAutohidePanel = ext?.state === ExtensionState.ACTIVE;
+        this._dock.setUnifiedAutohide(this._isAutohidePanel);
         if (this._isAutohidePanel) {
             this._edgeBarrier?.destroy();
             this._edgeBarrier = null;
-        } else if (!this._edgeBarrier) {
-            this._edgeBarrier = new EdgeBarrier({
-                width: EDGE_BARRIER_WIDTH,
-                threshold: this._config.pressureThreshold,
-                timeoutMs: this._config.pressureTimeoutMs,
-                onTrigger: () => this._reveal.edge(),
-            });
+        } else {
+            this._disconnectHiddenTopHoverWatch();
+            if (!this._edgeBarrier) {
+                this._edgeBarrier = new EdgeBarrier({
+                    width: EDGE_BARRIER_WIDTH,
+                    threshold: this._config.pressureThreshold,
+                    timeoutMs: this._config.pressureTimeoutMs,
+                    onTrigger: () => this._reveal.edge(),
+                });
+            }
         }
         this._reveal.panel(this._isPanelShown());
+        this._syncPanelHold();
     }
 
     _isPanelShown() {
-        return this._isAutohidePanel && this._dock.size !== null;
+        return this._isAutohidePanel && this._dock.isPanelRevealed && !this._panelSync.isSelfHeld;
+    }
+
+    _syncPanelHold() {
+        this._panelSync?.sync({
+            enabled: this._isAutohidePanel,
+            visible: this._visibility.visible,
+            reveal: this._reveal.state,
+        });
+        this._syncHiddenTopHoverWatch();
+    }
+
+    _syncHiddenTopHoverWatch() {
+        const shouldWatch = Boolean(
+            this._isAutohidePanel &&
+            !this._dock.isPanelRevealed &&
+            this._visibility.visible
+        );
+        if (!shouldWatch) {
+            this._disconnectHiddenTopHoverWatch();
+            return;
+        }
+        if (this._hiddenHoverWatch)
+            return;
+        const tracker = typeof global.backend?.get_cursor_tracker === 'function'
+            ? global.backend.get_cursor_tracker()
+            : Meta.CursorTracker?.get_for_display?.(global.display);
+        if (!tracker)
+            return;
+        const id = tracker.connect('position-invalidated', () => {
+            if (!this._isAutohidePanel || this._dock.isPanelRevealed || !this._visibility.visible) {
+                this._reveal.topHover(false);
+                return;
+            }
+            if (Main.actionMode !== undefined && Main.actionMode !== Shell.ActionMode.NORMAL) {
+                this._reveal.topHover(false);
+                return;
+            }
+            const [x, y, mods] = global.get_pointer();
+            const inStrip = (mods & BUTTON_MASK) === 0 &&
+                isInTopCenterStrip(x, y, Main.layoutManager.primaryMonitor, HIDDEN_TOP_STRIP_HEIGHT);
+            this._reveal.topHover(inStrip);
+        });
+        this._hiddenHoverWatch = [tracker, id];
+    }
+
+    _disconnectHiddenTopHoverWatch() {
+        if (!this._hiddenHoverWatch)
+            return;
+        const [tracker, id] = this._hiddenHoverWatch;
+        this._hiddenHoverWatch = null;
+        tracker.disconnect(id);
     }
 
     _attachTopHover() {
@@ -224,7 +292,7 @@ export class NotchSession {
     }
 
     _evaluateTopHover(x, y, mods) {
-        if (!Main.layoutManager.panelBox?.visible || (this._isAutohidePanel && !this._isPanelShown())) {
+        if (!Main.layoutManager.panelBox?.visible || (this._isAutohidePanel && !this._dock.isPanelRevealed)) {
             this._reveal.topHover(false);
             return;
         }
@@ -246,12 +314,14 @@ export class NotchSession {
     _onDockChanged(size) {
         this._client.send({t: 'dock', w: size?.w ?? null, h: size?.h ?? null});
         this._reveal.panel(this._isPanelShown());
+        this._syncHiddenTopHoverWatch();
     }
 
     _onVisibleChanged(visible) {
         this._layer.setShown(visible);
         this._client.send({t: 'visible', on: visible});
         this._reveal.visible(visible);
+        this._syncPanelHold();
     }
 
     // Tiến trình (re)start: nó không nhớ gì, gửi lại toàn bộ trạng thái.

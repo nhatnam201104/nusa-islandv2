@@ -40,6 +40,13 @@ export class VirtualPointer {
         this.button(false);
     }
 
+    /** Chạm nhẹ mép trên (2 px, dưới ngưỡng áp lực 100 px) để kích hoạt rào chạm nhẹ ngưỡng 0. */
+    async touchTopEdge(x, topY) {
+        this.moveTo(x, topY + 1);
+        await this._sleep(16);
+        this._device.notify_relative_motion(GLib.get_monotonic_time(), 0, -2);
+    }
+
     /** Đưa chuột lên mép trên tại `x` rồi đẩy lên liên tục ~320 ms. */
     async pushTopEdge(x, topY) {
         this.moveTo(x, topY + 1);

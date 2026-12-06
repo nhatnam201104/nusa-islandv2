@@ -378,7 +378,10 @@ impl Model {
 
     pub fn target_outline(&self) -> Outline {
         match self.mode {
-            Mode::Hidden => Outline::hidden(),
+            Mode::Hidden => Outline {
+                width: self.collapsed_outline().width,
+                ..Outline::hidden()
+            },
             Mode::Collapsed => self.collapsed_outline(),
             Mode::Expanded(view) => Outline::expanded_size(self.view_size(view)),
         }

@@ -329,3 +329,34 @@ test('Gvc null defaultSink and volMaxNorm=0 guard onMessage and audio_state with
 
     feat.destroy();
 });
+
+test('shouldIncludeStream and mapMixerControlToAudioState handle GJS boolean properties on Gvc.MixerStream', () => {
+    const makePropStream = ({id, name, isEvent = false, isVirtual = false}) => ({
+        get_id: () => id,
+        get_name: () => name,
+        get_description: () => name,
+        get_volume: () => 32768,
+        get_is_muted: () => false,
+        get_icon_name: () => 'audio-card-symbolic',
+        is_event_stream: isEvent,
+        is_virtual: isVirtual,
+    });
+
+    const normal = makePropStream({id: 101, name: 'Chrome'});
+    const ev = makePropStream({id: 102, name: 'libcanberra', isEvent: true});
+    const virt = makePropStream({id: 103, name: 'Loopback', isVirtual: true});
+
+    assert.equal(shouldIncludeStream(normal), true);
+    assert.equal(shouldIncludeStream(ev), false);
+    assert.equal(shouldIncludeStream(virt), false);
+
+    const control = makeFakeControl({
+        state: 1,
+        volMaxNorm: 65536,
+        defaultSink: makePropStream({id: 1, name: 'Speaker'}),
+        sinkInputs: [normal, ev, virt],
+    });
+    const mapped = mapMixerControlToAudioState(control);
+    assert.equal(mapped.apps.length, 1);
+    assert.equal(mapped.apps[0].name, 'Chrome');
+});
