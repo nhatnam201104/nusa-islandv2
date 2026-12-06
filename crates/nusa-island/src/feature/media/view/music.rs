@@ -1,7 +1,7 @@
 //! Màn nhạc đầy đủ `View::Music` (`456 × 241` @ 1,25×, Mốc 2, T8).
 //!
 //! Toạ độ quy đổi theo tỷ lệ `PT_SCALE = 1,25` từ `spikes/notch-window/extension/nook/views/music.py::_full_player`,
-//! bỏ huy hiệu "HQ", nút lời bài hát và nút loa ngoài phạm vi (§2).
+//! bỏ huy hiệu "HQ" và nút lời bài hát ngoài phạm vi; nút loa chuyển sang `View::MusicOutput` (Mốc 3b).
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -235,6 +235,23 @@ pub(in crate::feature::media) fn build(media: &Media) -> gtk::Widget {
         CONTROLS_Y,
         pt(36.0),
         pt(32.0),
+    );
+
+    // Nút Loa (cx=333, cy=153) chuyển sang màn chọn đầu ra `View::MusicOutput` (Mốc 3b).
+    let output_btn = {
+        let media = media.clone();
+        IconActionButton::new("audio-speakers-symbolic", pt_i32(18.0), move || {
+            media.select_music_output_view();
+        })
+    };
+    output_btn.set_enabled(true);
+    place_center(
+        &fixed,
+        output_btn.widget(),
+        pt(333.0),
+        CONTROLS_Y,
+        pt(34.0),
+        pt(34.0),
     );
 
     // Kéo hoặc bấm thanh tiến độ để tua khi `can.seek && length_ms.is_some()`.

@@ -6,7 +6,13 @@ fn registry_has_every_feature_once_in_decision_2_order() {
     let ids: Vec<_> = registry().iter().map(|f| f.id()).collect();
     assert_eq!(
         ids,
-        [FeatureId::Media, FeatureId::System, FeatureId::Clipboard]
+        [
+            FeatureId::Media,
+            FeatureId::System,
+            FeatureId::Clipboard,
+            FeatureId::Calendar,
+            FeatureId::Tray,
+        ]
     );
 }
 
@@ -39,6 +45,8 @@ fn id_names_match_message_prefixes() {
     assert_eq!(FeatureId::Media.as_str(), "media");
     assert_eq!(FeatureId::System.as_str(), "system");
     assert_eq!(FeatureId::Clipboard.as_str(), "clipboard");
+    assert_eq!(FeatureId::Calendar.as_str(), "calendar");
+    assert_eq!(FeatureId::Tray.as_str(), "tray");
 }
 
 #[test]

@@ -16,7 +16,9 @@ pub use self::core::{
     ActivityKindWire, DockSize, GlassRect, LogLevel, Monitor, OpenReason, Outbound, RevealReason,
     encode_line,
 };
-use crate::feature::{FeatureIn, FeatureOut, HomeSlot, clipboard, media, system};
+use crate::feature::{
+    FeatureIn, FeatureOut, HomeSlot, calendar, clipboard, media, system, tray,
+};
 
 pub const PROTO_VERSION: u32 = 1;
 
@@ -94,6 +96,8 @@ fn route(
         media::PREFIX => media::protocol::parse(name, value).map(FeatureIn::Media),
         system::PREFIX => system::protocol::parse(name, value).map(FeatureIn::System),
         clipboard::PREFIX => clipboard::protocol::parse(name, value).map(FeatureIn::Clipboard),
+        calendar::PREFIX => calendar::protocol::parse(name, value).map(FeatureIn::Calendar),
+        tray::PREFIX => tray::protocol::parse(name, value).map(FeatureIn::Tray),
         #[cfg(debug_assertions)]
         crate::feature::demo::PREFIX => crate::feature::demo::protocol::parse(name, value),
         _ => Err(ProtocolError::Invalid(format!(

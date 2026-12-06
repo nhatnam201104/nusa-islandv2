@@ -135,6 +135,14 @@ impl Media {
             (ports.select)(View::Music);
         }
     }
+
+    /// Xin chuyển sang màn `View::MusicOutput` thông qua `Ports::select` (nút Loa trên `View::Music`, Mốc 3b).
+    pub(in crate::feature::media) fn select_music_output_view(&self) {
+        let ports = self.inner.borrow().ports.clone();
+        if let Some(ports) = ports {
+            (ports.select)(View::MusicOutput);
+        }
+    }
 }
 
 impl Feature for Media {
@@ -369,7 +377,8 @@ mod tests {
         });
 
         media.select_music_view();
-        assert_eq!(*selected.borrow(), vec![View::Music]);
+        media.select_music_output_view();
+        assert_eq!(*selected.borrow(), vec![View::Music, View::MusicOutput]);
 
         let states_seen = Rc::new(RefCell::new(Vec::new()));
         let s_cb = Rc::clone(&states_seen);

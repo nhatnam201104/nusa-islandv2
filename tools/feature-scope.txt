@@ -13,6 +13,7 @@ system extension/features/system.js
 system tests/unit/system*
 system tests/headless/harness/system*
 system docs/milestone-3-plan.md
+system docs/milestone-3b-plan.md
 
 clipboard crates/nusa-island/src/feature/clipboard/**
 clipboard extension/features/clipboard.js
@@ -24,6 +25,18 @@ lockscreen extension/features/lockscreen.js
 lockscreen tests/unit/lockscreen*
 lockscreen tests/headless/harness/lockscreen*
 lockscreen docs/milestone-5-plan.md
+
+calendar crates/nusa-island/src/feature/calendar/**
+calendar extension/features/calendar.js
+calendar tests/unit/calendar*
+calendar tests/headless/harness/calendar*
+calendar docs/milestone-6a-plan.md
+
+tray crates/nusa-island/src/feature/tray/**
+tray extension/features/tray.js
+tray tests/unit/tray*
+tray tests/headless/harness/tray*
+tray docs/milestone-6b-plan.md
 
 # File chung: chỉ cảnh báo, vẫn trả mã 0 để người review kiểm phần sửa nằm đúng mục/khối của mình.
 shared Cargo.toml

@@ -10,6 +10,7 @@ import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 import * as Config from 'resource:///org/gnome/shell/misc/config.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
+import {steps as calendarSteps} from './calendarSteps.js';
 import {steps as clipboardSteps} from './clipboardSteps.js';
 import {foundationSteps, noDemoSteps} from './foundationSteps.js';
 import {glassSteps} from './glassSteps.js';
@@ -20,6 +21,7 @@ import {VirtualPointer} from './pointer.js';
 import * as P from './probes.js';
 import {autohideSteps, edgeSteps} from './revealSteps.js';
 import {steps as systemSteps} from './systemSteps.js';
+import {steps as traySteps} from './traySteps.js';
 
 const CYCLES = Number(GLib.getenv('NUSA_TEST_CYCLES') ?? 20);
 const SETTLE_MS = 700;
@@ -126,7 +128,7 @@ class Run {
                 await foundationSteps(this);
             else
                 await noDemoSteps(this);
-            for (const step of [...mediaSteps, ...systemSteps, ...clipboardSteps, ...lockscreenSteps])
+            for (const step of [...mediaSteps, ...systemSteps, ...clipboardSteps, ...lockscreenSteps, ...calendarSteps, ...traySteps])
                 await step(this);
             await glassSteps(this);
 

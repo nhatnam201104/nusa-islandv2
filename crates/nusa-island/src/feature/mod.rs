@@ -5,21 +5,25 @@
 //! Luật cho mọi feature: logic thuần trong `state.rs` (`apply(self, event) -> (Self, Vec<Effect>)`),
 //! không thread, không runtime async thứ hai (Q2), không timer khi không cần, không import feature khác.
 
+pub mod calendar;
 pub mod clipboard;
 #[cfg(debug_assertions)]
 pub mod demo;
 pub mod host;
 pub mod media;
 pub mod system;
+pub mod tray;
 
 use std::rc::Rc;
 
 use serde::Serialize;
 
 use self::{
+    calendar::protocol::{CalendarIn, CalendarOut},
     clipboard::protocol::{ClipboardIn, ClipboardOut},
     media::protocol::{MediaIn, MediaOut},
     system::protocol::{SystemIn, SystemOut},
+    tray::protocol::{TrayIn, TrayOut},
 };
 use crate::metrics::View;
 use crate::protocol::LogLevel;
@@ -29,6 +33,8 @@ pub enum FeatureId {
     Media,
     System,
     Clipboard,
+    Calendar,
+    Tray,
     /// Dữ liệu giả để kiểm khung (nền chung Q5): chỉ bản debug, chỉ bật khi `NUSA_DEMO=1`.
     #[cfg(debug_assertions)]
     Demo,
@@ -42,6 +48,8 @@ impl FeatureId {
         FeatureId::Media,
         FeatureId::System,
         FeatureId::Clipboard,
+        FeatureId::Calendar,
+        FeatureId::Tray,
         #[cfg(debug_assertions)]
         FeatureId::Demo,
         #[cfg(debug_assertions)]
@@ -60,6 +68,8 @@ impl FeatureId {
             FeatureId::Media => media::PREFIX,
             FeatureId::System => system::PREFIX,
             FeatureId::Clipboard => clipboard::PREFIX,
+            FeatureId::Calendar => calendar::PREFIX,
+            FeatureId::Tray => tray::PREFIX,
             #[cfg(debug_assertions)]
             FeatureId::Demo => demo::PREFIX,
             #[cfg(debug_assertions)]
@@ -74,6 +84,8 @@ pub enum FeatureIn {
     Media(MediaIn),
     System(SystemIn),
     Clipboard(ClipboardIn),
+    Calendar(CalendarIn),
+    Tray(TrayIn),
     #[cfg(debug_assertions)]
     Demo(demo::protocol::DemoIn),
     #[cfg(debug_assertions)]
@@ -92,6 +104,8 @@ impl FeatureIn {
             FeatureIn::Media(_) => FeatureId::Media,
             FeatureIn::System(_) => FeatureId::System,
             FeatureIn::Clipboard(_) => FeatureId::Clipboard,
+            FeatureIn::Calendar(_) => FeatureId::Calendar,
+            FeatureIn::Tray(_) => FeatureId::Tray,
             #[cfg(debug_assertions)]
             FeatureIn::Demo(_) => FeatureId::Demo,
             #[cfg(debug_assertions)]
@@ -110,6 +124,8 @@ pub enum FeatureOut {
     Media(MediaOut),
     System(SystemOut),
     Clipboard(ClipboardOut),
+    Calendar(CalendarOut),
+    Tray(TrayOut),
     #[cfg(test)]
     Test {
         from: FeatureId,
@@ -123,6 +139,8 @@ impl FeatureOut {
             FeatureOut::Media(_) => FeatureId::Media,
             FeatureOut::System(_) => FeatureId::System,
             FeatureOut::Clipboard(_) => FeatureId::Clipboard,
+            FeatureOut::Calendar(_) => FeatureId::Calendar,
+            FeatureOut::Tray(_) => FeatureId::Tray,
             #[cfg(test)]
             FeatureOut::Test { from, .. } => *from,
         }
@@ -289,6 +307,8 @@ pub fn registry() -> Vec<Rc<dyn Feature>> {
         Rc::new(media::Media::new()),
         Rc::new(system::System::new()),
         Rc::new(clipboard::Clipboard::new()),
+        Rc::new(calendar::Calendar::new()),
+        Rc::new(tray::Tray::new()),
     ];
     #[cfg(debug_assertions)]
     let features = if demo::is_enabled() {
@@ -313,6 +333,8 @@ pub fn registry_with_demo(on_fill: Rc<dyn Fn(HomeSlot, bool)>) -> Vec<Rc<dyn Fea
         Rc::new(media::Media::new()),
         Rc::new(system::System::new()),
         Rc::new(clipboard::Clipboard::new()),
+        Rc::new(calendar::Calendar::new()),
+        Rc::new(tray::Tray::new()),
     ];
     if demo::is_enabled() {
         [

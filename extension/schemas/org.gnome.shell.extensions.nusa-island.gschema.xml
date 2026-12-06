@@ -110,5 +110,53 @@
       <description>Allow toggling playback, skipping tracks, and seeking from the expanded lock screen media card.</description>
     </key>
     <!-- feature: lockscreen (Mốc 5) — kết thúc -->
+
+    <!-- ====================================================================== -->
+    <!-- Vùng ngăn cách tĩnh giữa lockscreen và calendar (không sửa dòng này)  -->
+    <!-- ====================================================================== -->
+
+    <!-- feature: calendar (Mốc 6a) — bắt đầu -->
+    <key name="calendar-sync-eds" type="b">
+      <default>true</default>
+      <summary>Sync system calendar via GNOME Shell CalendarServer</summary>
+      <description>Read events from org.gnome.Shell.CalendarServer alongside local SQLite events.</description>
+    </key>
+    <key name="timer-focus-minutes" type="i">
+      <range min="5" max="60"/>
+      <default>25</default>
+      <summary>Default focus timer duration (minutes)</summary>
+    </key>
+    <key name="timer-break-minutes" type="i">
+      <range min="1" max="30"/>
+      <default>5</default>
+      <summary>Default break timer duration (minutes)</summary>
+    </key>
+    <key name="timer-sound" type="b">
+      <default>true</default>
+      <summary>Play alert sound when the timer finishes</summary>
+    </key>
+    <!-- feature: calendar (Mốc 6a) — kết thúc -->
+
+    <!-- ====================================================================== -->
+    <!-- Vùng ngăn cách tĩnh giữa calendar và tray (không sửa các dòng này)     -->
+    <!-- ====================================================================== -->
+
+    <!-- feature: tray (Mốc 6b) — bắt đầu -->
+    <key name="tray-enabled" type="b">
+      <default>true</default>
+      <summary>Enable drag-and-drop file tray</summary>
+      <description>Allow storing and dragging dropped file URIs in the Tray view.</description>
+    </key>
+    <key name="tray-dnd-auto-open" type="b">
+      <default>true</default>
+      <summary>Auto-open the Tray tab when dragging files to top edge</summary>
+      <description>Open the expanded panel directly to the Tray view after dwelling at the top-center strip during file drag-and-drop.</description>
+    </key>
+    <key name="tray-max-items" type="i">
+      <range min="10" max="200"/>
+      <default>50</default>
+      <summary>Maximum items stored in the file tray</summary>
+    </key>
+    <!-- feature: tray (Mốc 6b) — kết thúc -->
   </schema>
 </schemalist>

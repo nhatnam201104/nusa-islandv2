@@ -134,3 +134,23 @@ Kế hoạch: Mốc 4 (`clipboard.*`).
 ## lockscreen (Mốc 5)
 
 Không có tin riêng: dùng tin `media.*` mà session chuyển tiếp (nền chung Ghi chú T8).
+
+---
+
+<!-- ======================================================================== -->
+<!-- Vùng ngăn cách tĩnh giữa lockscreen và calendar (không sửa các dòng này) -->
+<!-- ======================================================================== -->
+
+## calendar (Mốc 6a)
+
+*(Định dạng tin `calendar.*` được điền ở Pha 1B trong nhánh `m6a-calendar`.)*
+
+---
+
+<!-- ======================================================================== -->
+<!-- Vùng ngăn cách tĩnh giữa calendar và tray (không sửa các dòng này)       -->
+<!-- ======================================================================== -->
+
+## tray (Mốc 6b)
+
+*(Định dạng tin `tray.*` được điền ở Pha 1C trong nhánh `m6b-tray`.)*

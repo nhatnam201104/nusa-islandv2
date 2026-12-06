@@ -16,7 +16,8 @@ readonly EXTENSION_FILES=(
     metadata.json extension.js session.js clientProcess.js notchLayer.js glass.js
     visibility.js revealPolicy.js revealController.js edgeBarrier.js panelClock.js panelDock.js
     panelSync.js featureRouter.js
-    features/index.js features/media.js features/system.js features/clipboard.js features/lockscreen.js
+    features/index.js features/media.js features/system.js features/clipboard.js
+    features/lockscreen.js features/calendar.js features/tray.js
 )
 
 log() { printf 'nusa-island: %s\n' "$*"; }

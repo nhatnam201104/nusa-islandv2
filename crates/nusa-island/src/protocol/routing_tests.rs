@@ -12,7 +12,7 @@ fn parse_err(line: &str) -> ProtocolError {
 
 #[test]
 fn known_feature_with_unknown_message_names_the_feature() {
-    for feature in ["media", "system", "clipboard"] {
+    for feature in ["media", "system", "clipboard", "calendar", "tray"] {
         let err = parse_err(&format!(r#"{{"t":"{feature}.x"}}"#));
         assert_eq!(
             err,
