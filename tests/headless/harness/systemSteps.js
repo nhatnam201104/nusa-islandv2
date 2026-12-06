@@ -183,26 +183,26 @@ async function runSystemScenario(run) {
         await run.waitFor(() => P.session()?.debugState?.state?.view === 'home', 'open home for system slots', 2000);
         await run.sleep(500);
 
-        // Home 3 ô rộng 708 px từ dx = 336: Mixer ở dx = 617..830, Meters ở dx = 831..1044.
-        const mixerPicked = P.pickAt({dx: 617 + 106, dy: 90}) === 'notch';
-        const metersPicked = P.pickAt({dx: 831 + 106, dy: 90}) === 'notch';
-        const mixerInk = await captureRegionHasInk(run, 617, 32, 213, 138, 'mixer-two');
-        const metersInk = await captureRegionHasInk(run, 831, 32, 213, 138, 'meters');
+        // Home 5 ô rộng 1312 px từ dx = 34: Mixer ở dx = 638..851, Meters ở dx = 852..1065.
+        const mixerPicked = P.pickAt({dx: 638 + 106, dy: 90}) === 'notch';
+        const metersPicked = P.pickAt({dx: 852 + 106, dy: 90}) === 'notch';
+        const mixerInk = await captureRegionHasInk(run, 638, 32, 213, 138, 'mixer-two');
+        const metersInk = await captureRegionHasInk(run, 852, 32, 213, 138, 'meters');
 
         backend.setAudioPreset('four-apps');
         await run.sleep(200);
-        const mixerFourInk = await captureRegionHasInk(run, 617, 32, 213, 138, 'mixer-four');
+        const mixerFourInk = await captureRegionHasInk(run, 638, 32, 213, 138, 'mixer-four');
 
-        // Click icon mute loa chính (dx = 617 + 29 = 646, dy = 52), thanh âm lượng (dx = 617 + 140 = 757, dy = 52),
-        // và icon mute app đầu tiên (dx = 646, dy = 91).
+        // Click icon mute loa chính (dx = 638 + 29 = 667, dy = 52), thanh âm lượng (dx = 638 + 140 = 778, dy = 52),
+        // và icon mute app đầu tiên (dx = 667, dy = 91).
         backend.resetCounters();
-        await run.pointer.click(P.screenPoint({dx: 646, dy: 52}));
+        await run.pointer.click(P.screenPoint({dx: 667, dy: 52}));
         await run.waitFor(() => backend.commands.some(c => c.type === 'mute' && c.id === 1),
             'master mute audio_cmd', 1500);
-        await run.pointer.click(P.screenPoint({dx: 757, dy: 52}));
+        await run.pointer.click(P.screenPoint({dx: 778, dy: 52}));
         await run.waitFor(() => backend.commands.some(c => c.type === 'volume' && c.id === 1),
             'master volume audio_cmd', 1500);
-        await run.pointer.click(P.screenPoint({dx: 646, dy: 91}));
+        await run.pointer.click(P.screenPoint({dx: 667, dy: 91}));
         await run.waitFor(() => backend.commands.some(c => c.type === 'mute' && c.id === 101),
             'app stream mute audio_cmd', 1500);
 
@@ -237,7 +237,7 @@ async function runSystemScenario(run) {
         send({t: 'open', reason: 'key'});
         await run.waitFor(() => P.session()?.debugState?.state?.view === 'home', 'reopen home after crash', 2000);
         await run.sleep(500);
-        await run.pointer.click(P.screenPoint({dx: 646, dy: 91}));
+        await run.pointer.click(P.screenPoint({dx: 667, dy: 91}));
         await run.waitFor(() => backend.commands.some(c => c.type === 'mute' && c.id === 101),
             'app stream mute after respawn resync', 1500);
         run.check('systemCrashRespawnResyncsAudioState',

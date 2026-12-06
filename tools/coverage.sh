@@ -10,7 +10,8 @@ cd "$ROOT"
 source <(cargo llvm-cov show-env --sh 2>/dev/null)
 cargo llvm-cov clean --workspace
 cargo test -q -p nusa-island
-"$ROOT/tools/snapshot-broadway.sh" "$ROOT/out/snapshots-cov" >/dev/null
+NUSA_SCENARIO=core "$ROOT/tools/snapshot-broadway.sh" "$ROOT/out/snapshots-cov-core" >/dev/null
+NUSA_BROADWAY_DISPLAY=:19 NUSA_SCENARIO=views "$ROOT/tools/snapshot-broadway.sh" "$ROOT/out/snapshots-cov" >/dev/null
 if [[ "${1:-}" == "--html" ]]; then
     cargo llvm-cov report -p nusa-island --html
     echo "report: $ROOT/target/llvm-cov/html/index.html"

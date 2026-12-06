@@ -286,9 +286,9 @@ async function tabbarAndFillSteps(run) {
         P.pickAt({dx: barLeft - 3, dy: y}) !== 'notch' &&
         P.pickAt({dx: barRight + 3, dy: y}) !== 'notch');
 
-    // Tab Lịch (index 2) đang mờ → bấm không đổi màn.
-    const calendarX = barLeft + TABBAR_PAD_X + TABBAR_PILL_W + TABBAR_STEP + TABBAR_STEP / 2;
-    await run.pointer.click(P.screenPoint({dx: calendarX, dy: y}));
+    // Tab Nhắc chữ (index 4) đang mờ → bấm không đổi màn (Calendar & Tray nay đã sáng).
+    const prompterX = barLeft + TABBAR_PAD_X + TABBAR_PILL_W + 3 * TABBAR_STEP + TABBAR_STEP / 2;
+    await run.pointer.click(P.screenPoint({dx: prompterX, dy: y}));
     await run.sleep(250);
     run.check('dimmedTabDoesNotSwitch', P.session().debugState.state.view === 'home');
 
@@ -368,13 +368,22 @@ async function verifyDynamicHomeAndDrag(run) {
     run.pointer.moveTo(...P.screenPoint(P.BODY));
     await run.sleep(100);
 
-    // 3 ô thật (Media 280 + Mixer 213 + Meters 213 + 2 vạch 1 = 708 px → dx = 336..1044).
+    // Đủ 5 ô thật (1312 × 183 px → dx = 34..1346).
+    const fullFiveOk =
+        P.pickAt({dx: 50, dy: 90}) === 'notch' &&
+        P.pickAt({dx: 1330, dy: 90}) === 'notch' &&
+        P.pickAt({dx: 15, dy: 90}) !== 'notch' &&
+        P.pickAt({dx: 1365, dy: 90}) !== 'notch';
+
+    // Co xuống 3 ô (Media 280 + Mixer 213 + Meters 213 + 2 vạch 1 = 708 px → dx = 336..1044).
+    settings.set_strv('home-slots', ['media', 'mixer', 'meters']);
+    await run.sleep(500);
     const shrunkOk =
         P.pickAt({dx: 350, dy: 90}) === 'notch' &&
         P.pickAt({dx: 1030, dy: 90}) === 'notch' &&
         P.pickAt({dx: 200, dy: 90}) !== 'notch' &&
         P.pickAt({dx: 1180, dy: 90}) !== 'notch';
-    run.check('homeShrinksToActiveSlots', shrunkOk);
+    run.check('homeShrinksToActiveSlots', fullFiveOk && shrunkOk);
 
     try {
         // 1. Kéo thanh nắm đầu ô Meters (dx=831+106, dy=16) sang trái qua Mixer (dx=617+40, dy=16).
@@ -455,9 +464,9 @@ export async function noDemoSteps(run) {
         P.pickAt({dx: barLeft - 3, dy: y}) !== 'notch' &&
         P.pickAt({dx: barRight + 3, dy: y}) !== 'notch');
 
-    // Tab Lịch (index 2) đang mờ → bấm không đổi màn.
-    const calendarX = barLeft + TABBAR_PAD_X + TABBAR_PILL_W + TABBAR_STEP + TABBAR_STEP / 2;
-    await run.pointer.click(P.screenPoint({dx: calendarX, dy: y}));
+    // Tab Nhắc chữ (index 4) đang mờ → bấm không đổi màn (Calendar & Tray nay đã sáng).
+    const prompterX = barLeft + TABBAR_PAD_X + TABBAR_PILL_W + 3 * TABBAR_STEP + TABBAR_STEP / 2;
+    await run.pointer.click(P.screenPoint({dx: prompterX, dy: y}));
     await run.sleep(250);
     run.check('dimmedTabDoesNotSwitch', P.session().debugState.state.view === 'home');
 

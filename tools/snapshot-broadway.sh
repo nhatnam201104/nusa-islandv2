@@ -80,10 +80,41 @@ home_scenario() {
     send '{"t":"demo.show","view":"demo"}' 0.8
     send '{"t":"demo.show","view":"home"}' 0.8
 }
+views_scenario() {
+    local sample="$OUT/broadway-sample.txt"
+    printf 'broadway sample\n' > "$sample"
+    local now_ts
+    now_ts="$(date +%s)"
+    send '{"t":"hello","proto":1,"monitor":{"w":1920,"h":1080,"scale":1.0}}' 0.5
+    send '{"t":"home_slots","slots":["media","timer","mixer","meters","week"]}' 0.2
+    send '{"t":"system.audio_state","master":{"id":1,"name":"Built-in Speakers","volume":0.6,"muted":false,"icon":"audio-speakers-symbolic"},"apps":[{"id":10,"name":"Firefox","volume":0.8,"muted":false,"icon":"firefox"}],"outputs":[{"id":7,"name":"Speakers","origin":"Built-in Audio","icon":"audio-speakers","active":true},{"id":14,"name":"Headphones","origin":"Bluetooth Audio","icon":"audio-headphones","active":false}]}' 0.2
+    send '{"t":"clipboard.copied","text":"Nusa Island sample clipboard entry"}' 0.2
+    send "{\"t\":\"calendar.add_event\",\"title\":\"Broadway Event\",\"start_ts\":$now_ts,\"end_ts\":$((now_ts + 3600)),\"all_day\":false}" 0.2
+    send "{\"t\":\"tray.add_uris\",\"uris\":[\"file://$sample\"]}" 0.2
+    send '{"t":"reveal","on":true,"reason":"edge"}'
+    send '{"t":"open","reason":"click"}' 0.8
+    send '{"t":"calendar.timer_cmd","action":"start"}' 0.4
+    send '{"t":"calendar.timer_cmd","action":"pause"}' 0.2
+    send '{"t":"demo.show","view":"music"}' 0.7
+    send '{"t":"demo.show","view":"music-output"}' 0.8
+    send '{"t":"demo.show","view":"calendar"}' 0.8
+    send '{"t":"demo.show","view":"tray"}' 0.8
+    send '{"t":"demo.show","view":"files"}' 0.8
+    send '{"t":"demo.show","view":"home"}' 0.7
+    send '{"t":"close","reason":"click"}'
+    send '{"t":"system.osd","kind":"volume","level":0.7,"muted":false,"icon":"audio-volume-medium-symbolic","label":"Speakers"}' 0.6
+    send '{"t":"dock","w":300,"h":32}'
+    send '{"t":"dock"}'
+    send '{"t":"tray.clear"}' 0.2
+    send '{"t":"calendar.timer_cmd","action":"reset"}' 0.2
+    send '{"t":"reveal","on":false,"reason":"edge"}'
+    send '{"t":"visible","on":false}' 0.2
+    send '{"t":"open","reason":"key"}' 0.5
+}
 case "$SCENARIO" in
     core) export -n NUSA_DEMO 2>/dev/null || true ;;
-    demo|home) export NUSA_DEMO=1 ;;
-    *) echo "unknown NUSA_SCENARIO=$SCENARIO (core|demo|home)" >&2; exit 2 ;;
+    demo|home|views) export NUSA_DEMO=1 ;;
+    *) echo "unknown NUSA_SCENARIO=$SCENARIO (core|demo|home|views)" >&2; exit 2 ;;
 esac
 "${SCENARIO}_scenario" | GDK_BACKEND=broadway BROADWAY_DISPLAY="$DISPLAY_NUM" NUSA_SNAPSHOT_DIR="$OUT" \
     "$ROOT/target/debug/nusa-island" >"$OUT/stdout.jsonl" 2>"$OUT/stderr.log"

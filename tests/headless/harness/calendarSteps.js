@@ -131,8 +131,18 @@ export const steps = [
             send({t: 'reveal', on: true, reason: 'key'});
             await run.sleep(MOTION_MS + 100);
             send({t: 'open', reason: 'key'});
-            await run.waitFor(() => session.debugState.state.view === 'home', 'open home for calendar slots', 2500);
-            await run.sleep(450);
+            await run.waitFor(() => session.debugState.state.expanded, 'open notch for calendar slots', 2500);
+            await run.sleep(MOTION_MS + 100);
+            if (session.debugState.state.view !== 'home') {
+                const homeTab = tabPoint('home', session.debugState.state.view);
+                await run.pointer.click(P.screenPoint({dx: homeTab.dx, dy: homeTab.dy}));
+                await run.waitFor(() => session.debugState.state.view === 'home', 'switch to home for calendar slots', 2500);
+                run.pointer.moveTo(...P.screenPoint(P.BODY));
+                await run.sleep(MOTION_MS + 100);
+            } else {
+                run.pointer.moveTo(...P.screenPoint(P.BODY));
+                await run.sleep(100);
+            }
 
             // Bấm nút "Bắt đầu" trên HomeSlot::Timer (dx = 34 + 281 + 90 = 405).
             await run.pointer.click(P.screenPoint(TIMER_PRIMARY_BTN));

@@ -20,11 +20,11 @@ const RESPAWN_LIMIT_MS = 2000;
 const TRACK_LENGTH_MS = 200000;
 
 // Toạ độ surface 1380 × 528 (layout.rs, tỷ lệ 1,25×):
-// - Home 3 ô đang bật rộng 708 × 183 bắt đầu ở dx = 336; ảnh bìa 106 × 106 tại (15..121, 47.5..153.5).
+// - Home 5 ô đang bật rộng 1312 × 183 bắt đầu ở dx = 34; ô Media rộng 280, ảnh bìa 106 × 106 tại (15..121, 47.5..153.5).
 const CENTER_X = 690;
 const COLLAPSED_W = 290;
 const COLLAPSED_H = 43;
-const HOME_ORIGIN_X = (1380 - 708) / 2;
+const HOME_ORIGIN_X = (1380 - 1312) / 2;
 const HOME_MEDIA_ART = {dx: HOME_ORIGIN_X + 68, dy: 100};
 // - Màn Music 456 × 241 căn giữa: dx = (1380 - 456) / 2 = 462, dy = 0.
 const MUSIC_ORIGIN_X = (1380 - 456) / 2;
