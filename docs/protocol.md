@@ -154,4 +154,32 @@ Không có tin riêng: dùng tin `media.*` mà session chuyển tiếp (nền ch
 
 ## tray (Mốc 6b)
 
-*(Định dạng tin `tray.*` được điền ở Pha 1C trong nhánh `m6b-tray`.)*
+Kế hoạch: `docs/milestone-6b-plan.md` (`tray.*`).
+
+### Extension → Rust (stdin — tray)
+
+<!-- tray:in -->
+| `t` | Trường | Ý nghĩa |
+|---|---|---|
+| `tray.dnd_hover` | `active: bool` | Báo con trỏ giữ kéo tệp ở dải giữa mép trên (`active: true` chuyển sang `View::Tray` khi `tray-enabled = true`) |
+| `tray.config` | `enabled: bool`, `max_items: number` (`10..=200`, mặc định `50`) | Đồng bộ cấu hình từ GSettings `tray-enabled` và `tray-max-items` |
+| `tray.add_uris` | `uris: string[]` (tối đa `64` URI/lần, mỗi URI `<= 4096` byte, bắt đầu bằng `file://`) | Thêm danh sách URI tệp cục bộ vào khay (bỏ qua URI không giải mã được hoặc tệp không tồn tại) |
+| `tray.clear` | — | Xoá toàn bộ mục đang giữ trong khay |
+
+```json
+{"t":"tray.dnd_hover","active":true}
+{"t":"tray.config","enabled":true,"max_items":50}
+{"t":"tray.add_uris","uris":["file:///tmp/example.txt"]}
+{"t":"tray.clear"}
+```
+
+### Rust → extension (stdout — tray)
+
+<!-- tray:out -->
+| `t` | Trường | Ý nghĩa |
+|---|---|---|
+| `tray.status` | `count: number` | Số lượng mục hiện có trong khay (tuyệt đối không gửi đường dẫn hay tên tệp) |
+
+```json
+{"t":"tray.status","count":2}
+```
