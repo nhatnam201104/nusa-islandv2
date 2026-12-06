@@ -144,7 +144,37 @@ Không có tin riêng: dùng tin `media.*` mà session chuyển tiếp (nền ch
 
 ## calendar (Mốc 6a)
 
-*(Định dạng tin `calendar.*` được điền ở Pha 1B trong nhánh `m6a-calendar`.)*
+Kế hoạch: `docs/milestone-6a-plan.md` (`calendar.*`).
+
+### Extension → Rust (stdin — calendar)
+
+<!-- calendar:in -->
+| `t` | Trường | Ý nghĩa |
+|---|---|---|
+| `calendar.config` | `sync_eds: bool`, `focus_min: u16` (`5..=60`), `break_min: u16` (`1..=30`), `sound: bool` | Đồng bộ 4 khoá GSettings (`calendar-sync-eds`, `timer-focus-minutes`, `timer-break-minutes`, `timer-sound`) |
+| `calendar.timer_cmd` | `action: "start"\|"pause"\|"resume"\|"reset"` | Điều khiển đồng hồ Pomodoro từ extension hoặc Lock screen |
+| `calendar.add_event` | `title: string` (khác rỗng, `<= 200` ký tự), `start_ts: i64`, `end_ts: i64` (`>= start_ts`), `all_day: bool` | Thêm sự kiện cục bộ vào SQLite (`local_events`) |
+| `calendar.delete_event` | `id: i64` (`> 0`) | Xoá một sự kiện cục bộ theo `id` |
+
+```json
+{"t":"calendar.config","sync_eds":true,"focus_min":25,"break_min":5,"sound":true}
+{"t":"calendar.timer_cmd","action":"pause"}
+{"t":"calendar.add_event","title":"Họp nhóm","start_ts":1796544000,"end_ts":1796547600,"all_day":false}
+{"t":"calendar.delete_event","id":1}
+```
+
+### Rust → extension (stdout — calendar)
+
+<!-- calendar:out -->
+| `t` | Trường | Ý nghĩa |
+|---|---|---|
+| `calendar.timer_state` | `phase: "idle"\|"running"\|"paused"`, `mode: "focus"\|"break"`, `total_ms: u64`, `remaining_ms: u64`, `at_ms: i64` | Chỉ phát khi đổi pha / đổi mốc / `ready` (KHÔNG phát 1 Hz); `at_ms` theo đồng hồ monotonic (`glib::monotonic_time() / 1000`) |
+| `calendar.timer_done` | `mode: "focus"\|"break"`, `play_sound: bool` | Phát khi hết giờ đếm ngược; extension phát âm thanh nếu `play_sound === true` |
+
+```json
+{"t":"calendar.timer_state","phase":"running","mode":"focus","total_ms":1500000,"remaining_ms":1500000,"at_ms":123456789}
+{"t":"calendar.timer_done","mode":"focus","play_sound":true}
+```
 
 ---
 

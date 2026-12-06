@@ -1,13 +1,16 @@
-// Feature `lockscreen` phía extension (Mốc 5):
-// - Hiện widget St gọn (290 × 43) hoặc mở rộng (456 × 196) ở giữa mép trên màn hình khoá.
-// - Chỉ sử dụng tin `media.state` chuyển tiếp từ featureRouter và gửi `media.control`.
+// Feature `lockscreen` phía extension (Mốc 5 + mở rộng Timer Mốc 6a):
+// - Hiện widget St gọn (290 × 43) hoặc mở rộng (456 × 196 cho media, mở rộng thêm khi có timer) ở giữa mép trên màn hình khoá.
+// - Chỉ sử dụng tin `media.state` và `calendar.timer_state`/`calendar.timer_done` chuyển tiếp từ featureRouter,
+//   gửi `media.control` và `calendar.timer_cmd`.
 // Thuần JS ở top-level (không static import `gi://` hay `resource:///`) để chạy thẳng với `node --test`.
 
 export const PREFIX = 'lockscreen';
-export const WATCHES = ['media'];
+export const WATCHES = ['media', 'calendar'];
 
 export const COLLAPSED_SIZE = {w: 290, h: 43};
 export const EXPANDED_SIZE = {w: 456, h: 196};
+export const EXPANDED_WITH_TIMER_SIZE = {w: 456, h: 244};
+export const EXPANDED_TIMER_ONLY_SIZE = {w: 456, h: 120};
 
 const DEFAULT_ART_ICON = 'audio-x-generic-symbolic';
 const PROGRESS_TICK_MS = 1000;
@@ -90,6 +93,56 @@ export function extrapolatePositionMs(media, nowMs) {
 }
 
 /**
+ * Chuẩn hoá tin `calendar.timer_state` sang trạng thái dùng cho widget màn hình khoá.
+ * Trả `null` nếu không phải `calendar.timer_state` hoặc pha đang `'idle'`.
+ *
+ * @param {object|null|undefined} msg
+ * @returns {object|null}
+ */
+export function normalizeTimerState(msg) {
+    if (!msg || typeof msg !== 'object' || msg.t !== 'calendar.timer_state')
+        return null;
+    if (msg.phase !== 'running' && msg.phase !== 'paused')
+        return null;
+    const totalMs = Number.isFinite(msg.total_ms) && msg.total_ms >= 0
+        ? Math.round(msg.total_ms)
+        : 0;
+    const remainingMs = Number.isFinite(msg.remaining_ms) && msg.remaining_ms >= 0
+        ? Math.round(msg.remaining_ms)
+        : 0;
+    const atMs = Number.isFinite(msg.at_ms) ? msg.at_ms : 0;
+    return {
+        phase: msg.phase,
+        mode: msg.mode === 'break' ? 'break' : 'focus',
+        totalMs,
+        remainingMs,
+        atMs,
+    };
+}
+
+/**
+ * Ngoại suy thời gian còn lại (ms) của Pomodoro theo đồng hồ monotonic `nowMs`.
+ *
+ * @param {object|null|undefined} timer
+ * @param {number} nowMs
+ * @returns {number}
+ */
+export function extrapolateTimerRemainingMs(timer, nowMs) {
+    if (!timer)
+        return 0;
+    let remaining = Number.isFinite(timer.remainingMs) ? Math.max(0, timer.remainingMs) : 0;
+    if (timer.phase === 'running') {
+        const atMs = Number.isFinite(timer.atMs) ? timer.atMs : 0;
+        const now = Number.isFinite(nowMs) ? nowMs : atMs;
+        remaining = Math.max(0, remaining - Math.max(0, now - atMs));
+    }
+    const rounded = Math.round(remaining);
+    if (typeof timer.totalMs === 'number' && timer.totalMs > 0)
+        return Math.min(timer.totalMs, rounded);
+    return rounded;
+}
+
+/**
  * Định dạng thời lượng (ms) thành `h:mm:ss` hoặc `m:ss`.
  *
  * @param {number} ms
@@ -107,10 +160,16 @@ export function formatDurationMs(ms) {
     return `${m}:${ss}`;
 }
 
+function formatTimerCountdownMs(ms) {
+    const safeMs = typeof ms === 'number' && Number.isFinite(ms) && ms >= 0 ? ms : 0;
+    const ceilSecMs = Math.ceil(safeMs / 1000) * 1000;
+    return formatDurationMs(ceilSecMs);
+}
+
 /**
  * Tính trạng thái hiển thị, kích thước và timer cho widget màn hình khoá.
  *
- * @param {{isLocked?: boolean, enabled?: boolean, controlsEnabled?: boolean, media?: object|null, expanded?: boolean}} [params]
+ * @param {{isLocked?: boolean, enabled?: boolean, controlsEnabled?: boolean, media?: object|null, timer?: object|null, expanded?: boolean}} [params]
  * @returns {{visible: boolean, mode: 'hidden'|'collapsed'|'expanded', width: number, height: number, shouldTickProgress: boolean, showControls: boolean}}
  */
 export function computeLockViewState({
@@ -118,12 +177,24 @@ export function computeLockViewState({
     enabled = true,
     controlsEnabled = true,
     media = null,
+    timer = null,
     expanded = false,
 } = {}) {
-    const visible = Boolean(isLocked) && Boolean(enabled) && media !== null;
+    const visible = Boolean(isLocked) && Boolean(enabled) && (media !== null || timer !== null);
     const mode = !visible ? 'hidden' : (expanded ? 'expanded' : 'collapsed');
-    const size = !visible ? {w: 0, h: 0} : (expanded ? EXPANDED_SIZE : COLLAPSED_SIZE);
-    const shouldTickProgress = visible && expanded && media.status === 'playing';
+    let size = {w: 0, h: 0};
+    if (visible) {
+        if (!expanded) {
+            size = COLLAPSED_SIZE;
+        } else if (media !== null && timer !== null) {
+            size = EXPANDED_WITH_TIMER_SIZE;
+        } else if (media === null && timer !== null) {
+            size = EXPANDED_TIMER_ONLY_SIZE;
+        } else {
+            size = EXPANDED_SIZE;
+        }
+    }
+    const shouldTickProgress = visible && ((expanded && media?.status === 'playing') || timer?.phase === 'running');
     const showControls = visible && expanded && Boolean(controlsEnabled);
     return {
         visible,
@@ -199,6 +270,7 @@ export function create({send = () => {}, log = null, settings = null, shell = nu
     let enabled = settings?.get_boolean?.('lockscreen-enabled') ?? true;
     let controlsEnabled = settings?.get_boolean?.('lockscreen-controls') ?? true;
     let media = null;
+    let timer = null;
     let expanded = false;
     let timerId = 0;
 
@@ -214,21 +286,32 @@ export function create({send = () => {}, log = null, settings = null, shell = nu
     let collapsedCard = null;
     let collapsedArt = null;
     let collapsedTitle = null;
+    let collapsedTimerLabel = null;
     let collapsedStateLabel = null;
 
     let expandedCard = null;
+    let headerRow = null;
     let expandedArt = null;
     let expandedTitle = null;
     let expandedArtist = null;
     let collapseBtn = null;
+    let progressBox = null;
     let track = null;
     let fill = null;
     let elapsedLabel = null;
     let remainingLabel = null;
+    let controlsRow = null;
     let prevBtn = null;
     let playPauseBtn = null;
     let playPauseIcon = null;
     let nextBtn = null;
+
+    let timerRow = null;
+    let timerModeLabel = null;
+    let timerClockLabel = null;
+    let timerToggleBtn = null;
+    let timerResetBtn = null;
+    let timerCollapseBtn = null;
 
     const signals = [];
 
@@ -284,6 +367,7 @@ export function create({send = () => {}, log = null, settings = null, shell = nu
                 enabled,
                 controlsEnabled,
                 media,
+                timer,
                 expanded,
             });
             if (!viewState.shouldTickProgress) {
@@ -325,24 +409,32 @@ export function create({send = () => {}, log = null, settings = null, shell = nu
     }
 
     function updateProgress(nowMs) {
-        if (!media || !elapsedLabel || !remainingLabel || !fill)
-            return;
-        const pos = extrapolatePositionMs(media, nowMs);
-        elapsedLabel.text = formatDurationMs(pos);
+        if (media && elapsedLabel && remainingLabel && fill) {
+            const pos = extrapolatePositionMs(media, nowMs);
+            elapsedLabel.text = formatDurationMs(pos);
 
-        if (media.lengthMs !== null && media.lengthMs > 0) {
-            const remaining = Math.max(0, media.lengthMs - pos);
-            remainingLabel.text = `-${formatDurationMs(remaining)}`;
-            const measuredWidth = track?.get_width?.() ?? 0;
-            const trackWidth = measuredWidth > 0 ? measuredWidth : FALLBACK_TRACK_WIDTH;
-            const ratio = Math.min(1, Math.max(0, pos / media.lengthMs));
-            const fillW = Math.round(ratio * trackWidth);
-            fill.width = fillW;
-            fill.visible = fillW > 0;
-        } else {
-            remainingLabel.text = '';
-            fill.width = 0;
-            fill.visible = false;
+            if (media.lengthMs !== null && media.lengthMs > 0) {
+                const remaining = Math.max(0, media.lengthMs - pos);
+                remainingLabel.text = `-${formatDurationMs(remaining)}`;
+                const measuredWidth = track?.get_width?.() ?? 0;
+                const trackWidth = measuredWidth > 0 ? measuredWidth : FALLBACK_TRACK_WIDTH;
+                const ratio = Math.min(1, Math.max(0, pos / media.lengthMs));
+                const fillW = Math.round(ratio * trackWidth);
+                fill.width = fillW;
+                fill.visible = fillW > 0;
+            } else {
+                remainingLabel.text = '';
+                fill.width = 0;
+                fill.visible = false;
+            }
+        }
+
+        if (timer) {
+            const timerText = formatTimerCountdownMs(extrapolateTimerRemainingMs(timer, nowMs));
+            if (collapsedTimerLabel)
+                collapsedTimerLabel.text = timerText;
+            if (timerClockLabel)
+                timerClockLabel.text = timerText;
         }
     }
 
@@ -361,12 +453,18 @@ export function create({send = () => {}, log = null, settings = null, shell = nu
         send({t: 'media.control', action});
     }
 
+    function dispatchTimerCmd(action) {
+        if (destroyed || !controlsEnabled || !timer)
+            return;
+        send({t: 'calendar.timer_cmd', action});
+    }
+
     function syncView() {
         if (destroyed)
             return;
 
         const isLocked = readIsLocked();
-        if (!isLocked || !enabled || media === null)
+        if (!isLocked || !enabled || (media === null && timer === null))
             expanded = false;
 
         const viewState = computeLockViewState({
@@ -374,6 +472,7 @@ export function create({send = () => {}, log = null, settings = null, shell = nu
             enabled,
             controlsEnabled,
             media,
+            timer,
             expanded,
         });
 
@@ -398,34 +497,79 @@ export function create({send = () => {}, log = null, settings = null, shell = nu
         layer.set_position?.(pos.x, pos.y);
         layer.set_size?.(viewState.width, viewState.height);
 
+        const nowMs = getNowMs();
         if (viewState.mode === 'collapsed') {
-            applyCoverArt(collapsedArt, media.art, {Gio, GLib});
-            if (collapsedTitle)
-                collapsedTitle.text = media.title;
-            if (collapsedStateLabel)
-                collapsedStateLabel.text = media.status === 'playing' ? '▶' : '⏸';
+            if (media) {
+                applyCoverArt(collapsedArt, media.art, {Gio, GLib});
+                if (collapsedTitle)
+                    collapsedTitle.text = media.title;
+                if (collapsedTimerLabel)
+                    collapsedTimerLabel.visible = timer !== null;
+                if (collapsedStateLabel)
+                    collapsedStateLabel.text = media.status === 'playing' ? '▶' : '⏸';
+            } else if (timer) {
+                if (collapsedArt) {
+                    collapsedArt.gicon = null;
+                    collapsedArt.icon_name = 'alarm-symbolic';
+                }
+                if (collapsedTitle)
+                    collapsedTitle.text = timer.mode === 'break' ? 'Nghỉ' : 'Tập trung';
+                if (collapsedTimerLabel)
+                    collapsedTimerLabel.visible = true;
+                if (collapsedStateLabel)
+                    collapsedStateLabel.text = timer.phase === 'running' ? '▶' : '⏸';
+            }
+            updateProgress(nowMs);
             if (collapsedCard)
                 collapsedCard.visible = true;
             if (expandedCard)
                 expandedCard.visible = false;
         } else {
-            applyCoverArt(expandedArt, media.art, {Gio, GLib});
-            if (expandedTitle)
-                expandedTitle.text = media.title;
-            if (expandedArtist)
-                expandedArtist.text = media.artist;
-            if (playPauseIcon) {
-                playPauseIcon.icon_name = media.status === 'playing'
-                    ? 'media-playback-pause-symbolic'
-                    : 'media-playback-start-symbolic';
+            if (expandedCard)
+                expandedCard.set_size?.(viewState.width, viewState.height);
+
+            const hasMedia = media !== null;
+            if (headerRow)
+                headerRow.visible = hasMedia;
+            if (progressBox)
+                progressBox.visible = hasMedia;
+            if (controlsRow)
+                controlsRow.visible = hasMedia;
+
+            if (media) {
+                applyCoverArt(expandedArt, media.art, {Gio, GLib});
+                if (expandedTitle)
+                    expandedTitle.text = media.title;
+                if (expandedArtist)
+                    expandedArtist.text = media.artist;
+                if (playPauseIcon) {
+                    playPauseIcon.icon_name = media.status === 'playing'
+                        ? 'media-playback-pause-symbolic'
+                        : 'media-playback-start-symbolic';
+                }
+
+                const canPlayPause = media.status === 'playing' ? media.can.pause : media.can.play;
+                setControlButtonState(prevBtn, controlsEnabled && media.can.prev);
+                setControlButtonState(playPauseBtn, controlsEnabled && canPlayPause);
+                setControlButtonState(nextBtn, controlsEnabled && media.can.next);
             }
 
-            const canPlayPause = media.status === 'playing' ? media.can.pause : media.can.play;
-            setControlButtonState(prevBtn, controlsEnabled && media.can.prev);
-            setControlButtonState(playPauseBtn, controlsEnabled && canPlayPause);
-            setControlButtonState(nextBtn, controlsEnabled && media.can.next);
+            if (timerRow)
+                timerRow.visible = timer !== null;
+            if (timer) {
+                if (timerModeLabel) {
+                    const modeText = timer.mode === 'break' ? 'Nghỉ' : 'Tập trung';
+                    timerModeLabel.text = timer.phase === 'paused' ? `${modeText} · Tạm dừng` : modeText;
+                }
+                if (timerToggleBtn)
+                    timerToggleBtn.label = timer.phase === 'running' ? 'Tạm dừng' : 'Tiếp tục';
+                if (timerCollapseBtn)
+                    timerCollapseBtn.visible = !hasMedia;
+                setControlButtonState(timerToggleBtn, controlsEnabled);
+                setControlButtonState(timerResetBtn, controlsEnabled);
+            }
 
-            updateProgress(getNowMs());
+            updateProgress(nowMs);
             if (collapsedCard)
                 collapsedCard.visible = false;
             if (expandedCard)
@@ -469,6 +613,14 @@ export function create({send = () => {}, log = null, settings = null, shell = nu
         });
         setEllipsizeEnd(collapsedTitle, Pango);
 
+        collapsedTimerLabel = new St.Label({
+            name: 'nusaLockscreenCollapsedTimer',
+            visible: false,
+            text: '',
+            y_align: alignCenter,
+            style: 'font-size: 12px; font-weight: 700; color: #ff9f1c;',
+        });
+
         collapsedStateLabel = new St.Label({
             text: '⏸',
             y_align: alignCenter,
@@ -484,6 +636,7 @@ export function create({send = () => {}, log = null, settings = null, shell = nu
         });
         collapsedRow.add_child(collapsedArt);
         collapsedRow.add_child(collapsedTitle);
+        collapsedRow.add_child(collapsedTimerLabel);
         collapsedRow.add_child(collapsedStateLabel);
 
         collapsedCard = new St.Button({
@@ -497,7 +650,7 @@ export function create({send = () => {}, log = null, settings = null, shell = nu
             child: collapsedRow,
         });
         trackSignal(collapsedCard, 'clicked', () => {
-            if (destroyed || !media)
+            if (destroyed || (!media && !timer))
                 return;
             expanded = true;
             syncView();
@@ -548,7 +701,7 @@ export function create({send = () => {}, log = null, settings = null, shell = nu
             syncView();
         });
 
-        const headerRow = new St.BoxLayout({
+        headerRow = new St.BoxLayout({
             orientation: horizOrientation,
             x_expand: true,
             style: 'spacing: 12px;',
@@ -627,7 +780,7 @@ export function create({send = () => {}, log = null, settings = null, shell = nu
         timeRow.add_child(elapsedLabel);
         timeRow.add_child(remainingLabel);
 
-        const progressBox = new St.BoxLayout({
+        progressBox = new St.BoxLayout({
             orientation: vertOrientation,
             x_expand: true,
             style: 'spacing: 4px;',
@@ -677,7 +830,7 @@ export function create({send = () => {}, log = null, settings = null, shell = nu
         });
         trackSignal(nextBtn, 'clicked', () => dispatchControl('next', media?.can?.next));
 
-        const controlsRow = new St.BoxLayout({
+        controlsRow = new St.BoxLayout({
             orientation: horizOrientation,
             x_expand: true,
             x_align: alignCenter,
@@ -686,6 +839,73 @@ export function create({send = () => {}, log = null, settings = null, shell = nu
         controlsRow.add_child(prevBtn);
         controlsRow.add_child(playPauseBtn);
         controlsRow.add_child(nextBtn);
+
+        const timerIcon = new St.Icon({
+            icon_name: 'alarm-symbolic',
+            icon_size: 16,
+            style: 'color: #ff9f1c;',
+        });
+        timerModeLabel = new St.Label({
+            text: 'Tập trung',
+            y_align: alignCenter,
+            style: 'font-size: 12px; font-weight: 600; color: rgba(255, 255, 255, 0.85);',
+        });
+        timerClockLabel = new St.Label({
+            name: 'nusaLockscreenTimerClock',
+            text: '25:00',
+            x_expand: true,
+            y_align: alignCenter,
+            style: 'font-size: 16px; font-weight: 700; color: #ff9f1c;',
+        });
+        timerToggleBtn = new St.Button({
+            name: 'nusaLockscreenTimerToggleBtn',
+            label: 'Tạm dừng',
+            reactive: true,
+            can_focus: true,
+            style: 'padding: 4px 10px; border-radius: 12px; background-color: rgba(255, 159, 28, 0.22); color: #ff9f1c; font-size: 12px; font-weight: 600;',
+        });
+        trackSignal(timerToggleBtn, 'clicked', () => {
+            dispatchTimerCmd(timer?.phase === 'running' ? 'pause' : 'resume');
+        });
+        timerResetBtn = new St.Button({
+            name: 'nusaLockscreenTimerResetBtn',
+            label: 'Đặt lại',
+            reactive: true,
+            can_focus: true,
+            style: 'padding: 4px 10px; border-radius: 12px; background-color: rgba(255, 255, 255, 0.12); color: #ffffff; font-size: 12px; font-weight: 600;',
+        });
+        trackSignal(timerResetBtn, 'clicked', () => {
+            dispatchTimerCmd('reset');
+        });
+        timerCollapseBtn = new St.Button({
+            name: 'nusaLockscreenTimerCollapseBtn',
+            label: '▴',
+            visible: false,
+            reactive: true,
+            can_focus: true,
+            style: 'width: 28px; height: 28px; border-radius: 14px; background-color: rgba(255, 255, 255, 0.10); color: #ffffff; font-size: 14px;',
+        });
+        trackSignal(timerCollapseBtn, 'clicked', () => {
+            if (destroyed)
+                return;
+            expanded = false;
+            syncView();
+        });
+
+        timerRow = new St.BoxLayout({
+            name: 'nusaLockscreenTimerRow',
+            visible: false,
+            orientation: horizOrientation,
+            x_expand: true,
+            y_align: alignCenter,
+            style: 'spacing: 8px; padding-top: 4px;',
+        });
+        timerRow.add_child(timerIcon);
+        timerRow.add_child(timerModeLabel);
+        timerRow.add_child(timerClockLabel);
+        timerRow.add_child(timerToggleBtn);
+        timerRow.add_child(timerResetBtn);
+        timerRow.add_child(timerCollapseBtn);
 
         expandedCard = new St.BoxLayout({
             name: 'nusaLockscreenExpanded',
@@ -699,6 +919,7 @@ export function create({send = () => {}, log = null, settings = null, shell = nu
         expandedCard.add_child(headerRow);
         expandedCard.add_child(progressBox);
         expandedCard.add_child(controlsRow);
+        expandedCard.add_child(timerRow);
 
         layer.add_child(collapsedCard);
         layer.add_child(expandedCard);
@@ -790,24 +1011,35 @@ export function create({send = () => {}, log = null, settings = null, shell = nu
 
     return {
         onMessage(msg) {
-            if (destroyed || !msg || typeof msg !== 'object' || msg.t !== 'media.state')
+            if (destroyed || !msg || typeof msg !== 'object')
                 return;
-            media = normalizeMediaState(msg);
-            syncView();
-            const state = computeLockViewState({
-                isLocked: readIsLocked(),
-                enabled,
-                controlsEnabled,
-                media,
-                expanded,
-            });
-            log?.debug?.(`media_state player=${media !== null} status=${media?.status ?? 'none'} mode=${state.mode}`);
+            if (msg.t === 'media.state') {
+                media = normalizeMediaState(msg);
+                syncView();
+                const state = computeLockViewState({
+                    isLocked: readIsLocked(),
+                    enabled,
+                    controlsEnabled,
+                    media,
+                    timer,
+                    expanded,
+                });
+                log?.debug?.(`media_state player=${media !== null} status=${media?.status ?? 'none'} mode=${state.mode}`);
+            } else if (msg.t === 'calendar.timer_state') {
+                timer = normalizeTimerState(msg);
+                syncView();
+                log?.debug?.(`timer_state active=${timer !== null} phase=${timer?.phase ?? 'idle'}`);
+            } else if (msg.t === 'calendar.timer_done') {
+                timer = null;
+                syncView();
+            }
         },
 
         onClientReady() {
             if (destroyed)
                 return;
             media = null;
+            timer = null;
             expanded = false;
             stopTimer();
             if (layer)
@@ -827,6 +1059,7 @@ export function create({send = () => {}, log = null, settings = null, shell = nu
                     enabled,
                     controlsEnabled,
                     media,
+                    timer,
                     expanded,
                 });
             const hasMonitor = !destroyed && Boolean(Main?.layoutManager?.primaryMonitor);
@@ -843,6 +1076,18 @@ export function create({send = () => {}, log = null, settings = null, shell = nu
                 expanded: !destroyed && expanded,
                 width: visible ? viewState.width : 0,
                 height: visible ? viewState.height : 0,
+            };
+        },
+
+        timerDebugState() {
+            const remMs = !destroyed && timer ? extrapolateTimerRemainingMs(timer, getNowMs()) : 0;
+            return {
+                hasPomodoro: !destroyed && timer !== null,
+                phase: !destroyed && timer ? timer.phase : 'idle',
+                mode: !destroyed && timer ? timer.mode : null,
+                totalMs: !destroyed && timer ? timer.totalMs : 0,
+                remainingMs: remMs,
+                clockText: !destroyed && timer ? formatTimerCountdownMs(remMs) : '',
             };
         },
 
@@ -864,20 +1109,30 @@ export function create({send = () => {}, log = null, settings = null, shell = nu
             collapsedCard = null;
             collapsedArt = null;
             collapsedTitle = null;
+            collapsedTimerLabel = null;
             collapsedStateLabel = null;
             expandedCard = null;
+            headerRow = null;
             expandedArt = null;
             expandedTitle = null;
             expandedArtist = null;
             collapseBtn = null;
+            progressBox = null;
             track = null;
             fill = null;
             elapsedLabel = null;
             remainingLabel = null;
+            controlsRow = null;
             prevBtn = null;
             playPauseBtn = null;
             playPauseIcon = null;
             nextBtn = null;
+            timerRow = null;
+            timerModeLabel = null;
+            timerClockLabel = null;
+            timerToggleBtn = null;
+            timerResetBtn = null;
+            timerCollapseBtn = null;
 
             uiGroup = null;
             Main = null;
@@ -888,6 +1143,7 @@ export function create({send = () => {}, log = null, settings = null, shell = nu
             St = null;
 
             media = null;
+            timer = null;
             expanded = false;
         },
     };

@@ -60,9 +60,12 @@ export const steps = [
         const client = session.notchClient;
         const origSend = client.send.bind(client);
         const sentControls = [];
+        const sentTimerCmds = [];
         client.send = msg => {
             if (msg?.t === 'media.control')
                 sentControls.push(msg);
+            if (msg?.t === 'calendar.timer_cmd')
+                sentTimerCmds.push(msg);
             return origSend(msg);
         };
 
@@ -205,11 +208,67 @@ export const steps = [
             await run.waitFor(() => session.notchLayer.actor.visible, 'notch layer restored after unlock', 3000)
                 .catch(() => {});
             run.check('lockscreenRestoresNotchOnUnlock', session.notchLayer.actor.visible);
+
+            // 9. Nhận calendar.timer_state (Mốc 6a) -> hiện đồng hồ thu gọn & mở rộng, bấm Tạm dừng/Đặt lại gửi calendar.timer_cmd.
+            session._onMessage({t: 'media.state', player: null});
+            const runningTimerMsg = {
+                t: 'calendar.timer_state',
+                phase: 'running',
+                mode: 'focus',
+                total_ms: 1_500_000,
+                remaining_ms: 1_450_000,
+                at_ms: Math.floor(GLib.get_monotonic_time() / 1000),
+            };
+            session._onMessage(runningTimerMsg);
+            Main.sessionMode.pushMode('unlock-dialog');
+            pushedUnlockMode = true;
+            await run.waitFor(() => Main.sessionMode.isLocked, 'sessionMode locked for timer', 3000);
+            await run.waitFor(() => lockscreen.debugState().visible, 'lockscreen timer visible', 3000);
+
+            const timerCollapsed = lockscreen.debugState();
+            run.check('lockscreenTimerCollapsedShowsAndTicks',
+                timerCollapsed.visible &&
+                timerCollapsed.mode === 'collapsed' &&
+                timerCollapsed.hasTimer &&
+                lockscreen.timerDebugState().hasPomodoro);
+
+            await clickAt(
+                expectedCollapsedPos.x + COLLAPSED_SIZE.w / 2,
+                expectedCollapsedPos.y + COLLAPSED_SIZE.h / 2,
+            );
+            await run.waitFor(() => lockscreen.debugState().mode === 'expanded', 'lockscreen timer expanded', 2000);
+
+            const timerToggleBtn = findActor(layer, 'nusaLockscreenTimerToggleBtn');
+            const timerResetBtn = findActor(layer, 'nusaLockscreenTimerResetBtn');
+            if (timerToggleBtn)
+                await clickActorCenter(timerToggleBtn);
+            if (timerResetBtn)
+                await clickActorCenter(timerResetBtn);
+            await run.sleep(80);
+
+            const timerActions = sentTimerCmds.map(m => m.action);
+            run.check('lockscreenTimerDispatchesCmds',
+                timerActions.includes('pause') && timerActions.includes('reset'));
+
+            session._onMessage({...runningTimerMsg, phase: 'idle'});
+            await run.waitFor(() => !lockscreen.debugState().visible, 'lockscreen timer hidden on idle', 2000);
+
+            Main.sessionMode.popMode('unlock-dialog');
+            pushedUnlockMode = false;
+            await run.waitFor(() => !Main.sessionMode.isLocked, 'sessionMode unlocked after timer', 3000);
         } finally {
             client.send = origSend;
             settings.set_boolean('lockscreen-enabled', origEnabled);
             settings.set_boolean('lockscreen-controls', origControls);
             session._onMessage({t: 'media.state', player: null});
+            session._onMessage({
+                t: 'calendar.timer_state',
+                phase: 'idle',
+                mode: 'focus',
+                total_ms: 1_500_000,
+                remaining_ms: 1_500_000,
+                at_ms: 0,
+            });
             if (pushedUnlockMode) {
                 try {
                     Main.sessionMode.popMode('unlock-dialog');

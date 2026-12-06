@@ -5,14 +5,18 @@ import test from 'node:test';
 import {
     COLLAPSED_SIZE,
     EXPANDED_SIZE,
+    EXPANDED_TIMER_ONLY_SIZE,
+    EXPANDED_WITH_TIMER_SIZE,
     PREFIX,
     WATCHES,
     computeLockViewState,
     computeTopCenterPosition,
     create,
     extrapolatePositionMs,
+    extrapolateTimerRemainingMs,
     formatDurationMs,
     normalizeMediaState,
+    normalizeTimerState,
 } from '../../extension/features/lockscreen.js';
 
 function makePlayingMsg(overrides = {}) {
@@ -344,7 +348,7 @@ function createFakeShell({
 
 test('module exports match contract and contain no top-level gi/resource or clipboard references', () => {
     assert.equal(PREFIX, 'lockscreen');
-    assert.deepEqual(WATCHES, ['media']);
+    assert.deepEqual(WATCHES, ['media', 'calendar']);
     assert.deepEqual(COLLAPSED_SIZE, {w: 290, h: 43});
     assert.deepEqual(EXPANDED_SIZE, {w: 456, h: 196});
 
@@ -741,4 +745,157 @@ test('20 enable/disable cycles leak zero timers, signals, or actors', () => {
         assert.equal(env.activeActorCount(), baselineActors);
         assert.equal(env.uiGroup.get_children().length, 2);
     }
+});
+
+test('normalizeTimerState, extrapolateTimerRemainingMs, and computeLockViewState handle Pomodoro timer cleanly', () => {
+    assert.equal(normalizeTimerState(null), null);
+    assert.equal(normalizeTimerState({t: 'other'}), null);
+    assert.equal(normalizeTimerState({t: 'calendar.timer_state', phase: 'idle', mode: 'focus'}), null);
+
+    const running = normalizeTimerState({
+        t: 'calendar.timer_state',
+        phase: 'running',
+        mode: 'focus',
+        total_ms: 1_500_000,
+        remaining_ms: 1_200_000,
+        at_ms: 100_000,
+    });
+    assert.deepEqual(running, {
+        phase: 'running',
+        mode: 'focus',
+        totalMs: 1_500_000,
+        remainingMs: 1_200_000,
+        atMs: 100_000,
+    });
+    assert.equal(extrapolateTimerRemainingMs(running, 105_000), 1_195_000);
+    assert.equal(extrapolateTimerRemainingMs(running, 2_000_000), 0);
+    assert.equal(extrapolateTimerRemainingMs(running, 90_000), 1_200_000);
+
+    const paused = normalizeTimerState({
+        t: 'calendar.timer_state',
+        phase: 'paused',
+        mode: 'break',
+        total_ms: 300_000,
+        remaining_ms: 180_000,
+        at_ms: 100_000,
+    });
+    assert.equal(extrapolateTimerRemainingMs(paused, 999_000), 180_000);
+    assert.equal(extrapolateTimerRemainingMs(null, 1000), 0);
+
+    // Timer chạy khiến shouldTickProgress = true ngay cả khi collapsed!
+    assert.deepEqual(
+        computeLockViewState({isLocked: true, enabled: true, media: null, timer: running, expanded: false}),
+        {visible: true, mode: 'collapsed', width: 290, height: 43, shouldTickProgress: true, showControls: false},
+    );
+    // Timer tạm dừng không cần timer 1000 ms.
+    assert.deepEqual(
+        computeLockViewState({isLocked: true, enabled: true, media: null, timer: paused, expanded: true}),
+        {
+            visible: true,
+            mode: 'expanded',
+            width: EXPANDED_TIMER_ONLY_SIZE.w,
+            height: EXPANDED_TIMER_ONLY_SIZE.h,
+            shouldTickProgress: false,
+            showControls: true,
+        },
+    );
+    // Có cả media lẫn timer ở expanded -> mở rộng thêm chiều cao cho hàng timer.
+    const playing = normalizeMediaState(makePlayingMsg());
+    assert.deepEqual(
+        computeLockViewState({isLocked: true, enabled: true, media: playing, timer: running, expanded: true}),
+        {
+            visible: true,
+            mode: 'expanded',
+            width: EXPANDED_WITH_TIMER_SIZE.w,
+            height: EXPANDED_WITH_TIMER_SIZE.h,
+            shouldTickProgress: true,
+            showControls: true,
+        },
+    );
+});
+
+test('Pomodoro timer renders on collapsed and expanded lockscreen, dispatches calendar.timer_cmd, and stops cleanly on idle/done', () => {
+    const env = createFakeShell({isLocked: true, monotonicUs: 50_000_000});
+    const sent = [];
+    const feat = create({
+        send: msg => sent.push(msg),
+        settings: env.settings,
+        shell: env.shell,
+    });
+
+    // Nhận timer running -> hiện collapsed với 1 timer 1000 ms.
+    feat.onMessage({
+        t: 'calendar.timer_state',
+        phase: 'running',
+        mode: 'focus',
+        total_ms: 1_500_000,
+        remaining_ms: 1_500_000,
+        at_ms: 50_000,
+    });
+    assert.equal(feat.debugState().visible, true);
+    assert.equal(feat.debugState().mode, 'collapsed');
+    assert.equal(feat.debugState().hasTimer, true);
+    assert.equal(feat.timerDebugState().hasPomodoro, true);
+    assert.equal(feat.timerDebugState().clockText, '25:00');
+    assert.equal(env.timers.size, 1);
+
+    // Sau 5 giây -> đồng hồ trên collapsed cập nhật 24:55.
+    env.advanceMonotonicMs(5000);
+    env.fireTimers();
+    assert.equal(feat.timerDebugState().clockText, '24:55');
+    assert.equal(env.findActorByName('nusaLockscreenCollapsedTimer').text, '24:55');
+
+    // Mở rộng thẻ timer -> thấy nút Tạm dừng & Đặt lại và đồng hồ.
+    env.findActorByName('nusaLockscreenCollapsed').emit('clicked');
+    assert.equal(feat.debugState().mode, 'expanded');
+    assert.equal(env.findActorByName('nusaLockscreenTimerRow').visible, true);
+    assert.equal(env.findActorByName('nusaLockscreenTimerClock').text, '24:55');
+
+    env.findActorByName('nusaLockscreenTimerToggleBtn').emit('clicked');
+    assert.deepEqual(sent.at(-1), {t: 'calendar.timer_cmd', action: 'pause'});
+
+    // Nhận paused -> dừng timer 1000 ms ngay; nút chuyển thành Tiếp tục.
+    feat.onMessage({
+        t: 'calendar.timer_state',
+        phase: 'paused',
+        mode: 'focus',
+        total_ms: 1_500_000,
+        remaining_ms: 1_495_000,
+        at_ms: 55_000,
+    });
+    assert.equal(feat.debugState().hasTimer, false);
+    assert.equal(env.timers.size, 0);
+    assert.equal(env.findActorByName('nusaLockscreenTimerToggleBtn').label, 'Tiếp tục');
+
+    env.findActorByName('nusaLockscreenTimerToggleBtn').emit('clicked');
+    assert.deepEqual(sent.at(-1), {t: 'calendar.timer_cmd', action: 'resume'});
+
+    env.findActorByName('nusaLockscreenTimerResetBtn').emit('clicked');
+    assert.deepEqual(sent.at(-1), {t: 'calendar.timer_cmd', action: 'reset'});
+
+    // lockscreen-controls = false khoá nút điều khiển timer.
+    const countBefore = sent.length;
+    env.settings.setBoolean('lockscreen-controls', false);
+    env.findActorByName('nusaLockscreenTimerToggleBtn').emit('clicked');
+    env.findActorByName('nusaLockscreenTimerResetBtn').emit('clicked');
+    assert.equal(sent.length, countBefore);
+    env.settings.setBoolean('lockscreen-controls', true);
+
+    // Kết hợp với media -> timer + media cùng hiện, đóng timer (idle) -> chỉ còn media.
+    feat.onMessage(makePlayingMsg({status: 'paused'}));
+    assert.equal(feat.debugState().width, EXPANDED_WITH_TIMER_SIZE.w);
+    assert.equal(feat.debugState().height, EXPANDED_WITH_TIMER_SIZE.h);
+
+    feat.onMessage({t: 'calendar.timer_done', mode: 'focus', play_sound: true});
+    assert.equal(feat.timerDebugState().hasPomodoro, false);
+    assert.equal(feat.debugState().width, EXPANDED_SIZE.w);
+    assert.equal(feat.debugState().height, EXPANDED_SIZE.h);
+
+    // Xoá media -> ẩn sạch, 0 timer.
+    feat.onMessage({t: 'media.state', player: null});
+    assert.equal(feat.debugState().visible, false);
+    assert.equal(env.timers.size, 0);
+
+    feat.destroy();
+    assert.equal(env.timers.size, 0);
 });
