@@ -20,6 +20,7 @@ export class NotchLayer {
         this._signals = [];
         this._sources = new Set();
         this._window = null;
+        this._windowSizeId = 0;
         // [actor, id] của handler 'first-frame' đang chờ. Gỡ ngay khi tiến trình chết, vì actor
         // sẽ bị Mutter destroy và disconnect sau đó trên actor đã huỷ là lỗi.
         this._frameWatch = null;
@@ -32,6 +33,7 @@ export class NotchLayer {
         uiGroup.insert_child_above(this.actor, panelBox);
         this._keepAbovePanel();
         this._connect(Main.layoutManager, 'monitors-changed', () => this._placeOnPrimary());
+        this._connect(Main.layoutManager, 'startup-complete', () => this._placeOnPrimary());
     }
 
     get window() {
@@ -50,6 +52,7 @@ export class NotchLayer {
         }
         if (actor.mapped)
             this._log.warn('adopting a mapped window actor (expect GLib-CRITICAL)');
+        this._unwatchWindowSize();
         actor.get_parent()?.remove_child(actor);
         this._holder.add_child(actor);
         this._window = win;
@@ -70,6 +73,7 @@ export class NotchLayer {
     /** Tiến trình đã chết: Mutter sẽ tự gỡ và destroy actor. */
     forget() {
         this._stopFrameWatch();
+        this._unwatchWindowSize();
         this._window = null;
     }
 
@@ -83,6 +87,7 @@ export class NotchLayer {
             return;
         this._isDestroyed = true;
         this._stopFrameWatch();
+        this._unwatchWindowSize();
         this._signals.forEach(([obj, id]) => obj.disconnect(id));
         this._signals = [];
         this._sources.forEach(id => GLib.source_remove(id));
@@ -109,6 +114,8 @@ export class NotchLayer {
         win.stick();
         win.make_above();
         this._placeOnPrimary();
+        this._unwatchWindowSize();
+        this._windowSizeId = win.connect('size-changed', () => this._placeOnPrimary());
         this._log.info('notch window pinned');
     }
 
@@ -155,6 +162,12 @@ export class NotchLayer {
         const [actor, id] = this._frameWatch;
         this._frameWatch = null;
         actor.disconnect(id);
+    }
+
+    _unwatchWindowSize() {
+        if (this._windowSizeId && this._window)
+            this._window.disconnect(this._windowSizeId);
+        this._windowSizeId = 0;
     }
 
     _connect(obj, signal, handler) {

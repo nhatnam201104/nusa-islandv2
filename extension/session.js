@@ -327,6 +327,7 @@ export class NotchSession {
     // Tiến trình (re)start: nó không nhớ gì, gửi lại toàn bộ trạng thái.
     _onReady() {
         this._clientState = {expanded: false, view: 'hidden'};
+        this._dock.sync();
         const size = this._dock.size;
         if (size)
             this._client.send({t: 'dock', w: size.w, h: size.h});
@@ -334,6 +335,7 @@ export class NotchSession {
             this._client.send({t: 'visible', on: false});
         this._dock.setExpanded(false);
         this._reveal.clientRestarted();
+        this._reveal.panel(this._isPanelShown());
         this._lastClientHomeSlots = null;
         this._sendHomeSlots();
         this._features.onClientReady();

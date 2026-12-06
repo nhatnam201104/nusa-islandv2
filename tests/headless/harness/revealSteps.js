@@ -154,6 +154,8 @@ export async function edgeSteps(run) {
         settings?.set_boolean('hover-expand', true);
         await run.sleep(COOLDOWN_MS + 200);
 
+        run.check('dockIgnoresUiGroupStartupScale', checkDockIgnoresUiGroupScale());
+
         await expandAndRelease(run, '02');
     } finally {
         settings?.set_boolean('hover-expand', origHoverExpand);
@@ -200,6 +202,10 @@ export async function autohideSteps(run, hidetopbarSettings = null) {
         await run.waitFor(() => P.session().debugState.dock === null &&
             !P.session().debugState.reveal.revealed, 'hidetopbar to hide the panel', 5000);
         run.check('noOwnBarrierWithHidetopbar', !P.session().debugState.hasEdgeBarrier);
+        run.check('autohideHiddenIgnoresUiGroupScale', withUiGroupStartupScale(() => {
+            P.session()._dock.sync();
+            return P.session().debugState.dock === null && !P.session().debugState.reveal.revealed;
+        }));
 
         // S14: hai rào chồng nhau ở mép trên có cùng nhận hit không?
         settings?.set_boolean('hover-expand', false);
@@ -311,4 +317,34 @@ function createTestBarrier() {
         result.triggered = true;
     });
     return result;
+}
+
+function withUiGroupStartupScale(fn) {
+    const uiGroup = Main.layoutManager.uiGroup;
+    const [origPx, origPy] = uiGroup.get_pivot_point();
+    const [origSx, origSy] = uiGroup.get_scale();
+    try {
+        uiGroup.set_pivot_point(0.5, 0.5);
+        uiGroup.set_scale(0.75, 0.75);
+        return fn();
+    } finally {
+        uiGroup.set_scale(origSx, origSy);
+        uiGroup.set_pivot_point(origPx, origPy);
+        P.session()?._dock?.sync();
+    }
+}
+
+function checkDockIgnoresUiGroupScale() {
+    const session = P.session();
+    const layer = P.layerActor();
+    if (!session || !layer)
+        return false;
+    session._dock.sync();
+    const normalTx = layer.translation_x;
+    const normalTy = layer.translation_y;
+    const scaled = withUiGroupStartupScale(() => {
+        session._dock.sync();
+        return {tx: layer.translation_x, ty: layer.translation_y};
+    });
+    return scaled.tx === normalTx && scaled.ty === normalTy && Math.abs(scaled.ty) <= 6;
 }

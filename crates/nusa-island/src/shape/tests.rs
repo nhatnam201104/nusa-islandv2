@@ -319,7 +319,23 @@ fn glass_rect_reports_band_rounded_to_half_pixel() {
         .is_none()
     );
     let g = glass_rect(&Outline::expanded(View::Home)).expect("glass");
-    assert_eq!((g.x, g.y, g.w, g.h, g.r), (34.0, 77.0, 1312.0, 106.5, 30.0));
+    assert_eq!((g.x, g.y, g.w, g.h, g.r), (34.0, 77.0, 1312.0, 106.0, 30.0));
+    for &view in View::ALL {
+        let o = Outline::expanded(view);
+        let g = glass_rect(&o).expect("expanded view has glass");
+        assert!(g.y + g.h <= o.height + EPS, "{view:?}: {} > {}", g.y + g.h, o.height);
+        assert!(
+            (g.y + g.h).round() <= o.height.round(),
+            "{view:?}: rounded bottom {} > {}",
+            (g.y + g.h).round(),
+            o.height.round()
+        );
+        assert!(
+            g.x >= o.left() - 0.5 - EPS && g.x + g.w <= o.right() + 0.5 + EPS,
+            "{view:?}: horizontal bounds {g:?} outside {:?}",
+            o.bounds()
+        );
+    }
     let g = glass_rect(&Outline {
         center_x: 100.3,
         ..Outline::expanded(View::Tray)

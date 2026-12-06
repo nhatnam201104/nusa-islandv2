@@ -191,9 +191,19 @@ fn pointer_hooks(ctl: &Rc<Controller>) -> PointerHooks {
             })
         }),
         on_motion: Box::new(move |x, y| {
-            motion
-                .upgrade()
-                .is_some_and(|c| c.model.get().is_clickable_at(x, y))
+            motion.upgrade().is_some_and(|c| {
+                let m = c.model.get();
+                if m.mode() != Mode::Hidden
+                    && !m.is_hovered()
+                    && m.input_rects()
+                        .iter()
+                        .any(|r| x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h)
+                {
+                    c.cancel_leave_timer();
+                    c.dispatch(|m| m.pointer(true));
+                }
+                c.model.get().is_clickable_at(x, y)
+            })
         }),
     }
 }

@@ -24,6 +24,8 @@ const SLOT_GAP = 10;
 // Thanh lộ ra quá nửa thì chuyển sang ghép, để đổi hình dạng giữa lúc thanh đang trượt.
 const DOCK_THRESHOLD = 0.5;
 const SLIDE_RESET_MS = 420;
+const ALLOC_RETRY_MS = 100;
+const MAX_ALLOC_RETRIES = 25;
 
 export class PanelDock {
     /**
@@ -45,17 +47,25 @@ export class PanelDock {
         this._unifiedAutohide = false;
         this._isPanelRevealed = false;
         this._laterId = 0;
+        this._allocRetryId = 0;
+        this._allocRetries = 0;
         this._resetOffsetTimerId = 0;
 
         this._slot = new St.Widget({name: 'nusaNotchSlot', width: DOCKED_PILL_WIDTH + 2 * SLOT_GAP});
         Main.panel._centerBox.add_child(this._slot);
 
-        const {panelBox} = Main.layoutManager;
+        const {uiGroup, panelBox} = Main.layoutManager;
         for (const prop of ['y', 'visible', 'height', 'translation-y'])
             this._connect(panelBox, `notify::${prop}`, () => this.sync());
         this._connect(Main.panel, 'notify::allocation', () => this.sync());
+        if (Main.panel._centerBox)
+            this._connect(Main.panel._centerBox, 'notify::allocation', () => this.sync());
         this._connect(this._slot, 'notify::allocation', () => this.sync());
         this._connect(this._slot, 'notify::mapped', () => this.sync());
+        this._connect(Main.layoutManager, 'startup-complete', () => this.sync());
+        this._connect(Main.layoutManager, 'monitors-changed', () => this.sync());
+        if (uiGroup)
+            this._connect(uiGroup, 'child-added', () => this.sync());
         this._connect(Main.extensionManager, 'extension-state-changed', (_m, ext) => {
             if (ext.uuid === LIQUID_GLASS_UUID)
                 this._watchLiquidGlass();
@@ -111,6 +121,7 @@ export class PanelDock {
             this._syncBeforeRedraw();
             return;
         }
+        this._cancelAllocRetry();
         const geometry = this._capsuleGeometry();
         const prevSize = this._size;
         const prevRevealed = this._isPanelRevealed;
@@ -143,6 +154,7 @@ export class PanelDock {
 
     destroy() {
         this._cancelResetOffsetTimer();
+        this._cancelAllocRetry();
         if (this._laterId)
             global.compositor.get_laters().remove(this._laterId);
         this._laterId = 0;
@@ -187,28 +199,66 @@ export class PanelDock {
             // BEFORE_REDRAW chạy trước bước layout của khung này. get_allocation_box() ép stage layout
             // ngay để đọc được vị trí chỗ giữ chỗ, không phải chờ thêm một khung.
             this._slot?.get_allocation_box();
-            if (this._slot?.has_allocation())
+            if (this._slot?.has_allocation()) {
+                this._cancelAllocRetry();
                 this.sync();
-            else
-                this._log.warn('dock: slot still has no allocation, keeping current mode');
+            } else {
+                this._scheduleAllocRetry();
+            }
             return false;
         });
+    }
+
+    _scheduleAllocRetry() {
+        if (this._allocRetryId)
+            return;
+        this._allocRetries = 0;
+        this._allocRetryId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, ALLOC_RETRY_MS, () => {
+            if (!Main.layoutManager.panelBox.visible || !this._slot?.mapped) {
+                this._allocRetryId = 0;
+                return GLib.SOURCE_REMOVE;
+            }
+            this._slot.get_allocation_box();
+            if (this._slot.has_allocation()) {
+                this._allocRetryId = 0;
+                this.sync();
+                return GLib.SOURCE_REMOVE;
+            }
+            this._allocRetries++;
+            if (this._allocRetries >= MAX_ALLOC_RETRIES) {
+                this._allocRetryId = 0;
+                this._log.warn('dock: slot still has no allocation, keeping current mode');
+                return GLib.SOURCE_REMOVE;
+            }
+            return GLib.SOURCE_CONTINUE;
+        });
+    }
+
+    _cancelAllocRetry() {
+        if (this._allocRetryId)
+            GLib.source_remove(this._allocRetryId);
+        this._allocRetryId = 0;
+        this._allocRetries = 0;
     }
 
     // Vị trí viên nang so với chỗ notch đứng khi dính mép (giữa mép trên màn hình chính).
     // null nếu thanh không hiện hoặc chưa có allocation.
     _capsuleGeometry() {
-        const {panelBox, primaryMonitor: monitor} = Main.layoutManager;
-        if (!monitor || !panelBox.visible || !this._slot.has_allocation())
+        const {uiGroup, panelBox, primaryMonitor: monitor} = Main.layoutManager;
+        if (!monitor || !panelBox.visible || (uiGroup && !uiGroup.contains(panelBox)) || !this._slot.has_allocation())
             return null;
         const panelHeight = Main.panel.height;
         if (panelHeight < 1)
             return null;
 
-        const [, panelY] = panelBox.get_transformed_position();
+        // Đọc toạ độ cục bộ trong `uiGroup`: lúc mở máy `uiGroup` scale từ 0,75 → 1, nếu dùng
+        // get_transformed_position() sẽ bị nhiễm scale đó trong khi layer notch nằm ngay trong `uiGroup`.
+        const panelY = panelBox.y + (panelBox.translation_y ?? 0);
         const revealed = (panelY - monitor.y + panelHeight) / panelHeight;
         const {top, bottom} = this._capsuleInsets();
-        const [slotX] = this._slot.get_transformed_position();
+        const slotX = uiGroup?.contains?.(this._slot)
+            ? xRelativeToAncestor(this._slot, uiGroup)
+            : this._slot.get_transformed_position()[0];
         const slotCenter = slotX + this._slot.width / 2;
         return {
             revealed,
@@ -268,4 +318,11 @@ function loadExtensionSettings(ext) {
             throw new Error(`schema ${id} has no key ${key}`);
     }
     return new Gio.Settings({settings_schema: schema});
+}
+
+function xRelativeToAncestor(actor, ancestor) {
+    let x = 0;
+    for (let cur = actor; cur && cur !== ancestor; cur = cur.get_parent())
+        x += cur.x + (cur.translation_x ?? 0);
+    return x;
 }

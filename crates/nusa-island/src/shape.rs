@@ -330,12 +330,15 @@ pub fn glass_rect(o: &Outline) -> Option<GlassRect> {
         return None;
     }
     let o = o.clamped();
-    let top = o.glass_top();
+    let x0 = half_px(o.left());
+    let x1 = half_px(o.right());
+    let y0 = half_px(o.glass_top());
+    let y1 = half_px(o.height);
     Some(GlassRect {
-        x: half_px(o.left()),
-        y: half_px(top),
-        w: half_px(o.width),
-        h: half_px(o.height - top),
+        x: x0,
+        y: y0,
+        w: (x1 - x0).max(0.0),
+        h: (y1 - y0).max(0.0),
         r: half_px(o.radius),
     })
 }

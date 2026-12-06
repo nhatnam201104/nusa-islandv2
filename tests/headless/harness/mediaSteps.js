@@ -167,8 +167,25 @@ export const steps = [
                 P.pickAt(P.PILL) !== 'notch' &&
                 P.session().debugState.reveal.activity === false;
 
+            const hoverThenMoveAway = async tag => {
+                run.pointer.moveTo(run.centerX(), P.monitor().y + 120);
+                await run.sleep(25);
+                run.pointer.moveTo(...P.screenPoint(P.PILL));
+                await run.waitFor(
+                    () => P.session()?.debugState?.reveal?.hovered === true,
+                    `hovered true on collapsed pill (${tag})`,
+                    400,
+                );
+                run.moveAway();
+                await run.waitFor(
+                    () => !P.session()?.debugState?.reveal?.hovered,
+                    `hovered false after moveAway (${tag})`,
+                    400,
+                );
+            };
+
             const revealPick = await run.revealByPointer();
-            run.moveAway();
+            await hoverThenMoveAway('playing');
             const leavePlayingUs = GLib.get_monotonic_time();
             await run.sleep(250);
             const collapsedSample = await sampleCollapsedArtAndWave(run, 'playing');
@@ -193,7 +210,7 @@ export const steps = [
             await run.waitFor(() => latestMedia()?.status === 'paused', 'extension nhận status paused', 1500);
             await run.sleep(600);
             await run.revealByPointer();
-            run.moveAway();
+            await hoverThenMoveAway('paused');
             const leavePausedUs = GLib.get_monotonic_time();
             const pauseHide = await waitFast(() => !P.session()?.debugState?.reveal?.revealed, HIDE_DELAY_MS + 1000);
             const pauseHideMs = P.msSince(leavePausedUs);

@@ -15,6 +15,7 @@ export class Visibility {
 
         this._connect(Main.overview, 'showing', () => this._setOverview(true));
         this._connect(Main.overview, 'hidden', () => this._setOverview(false));
+        this._connect(Main.layoutManager, 'startup-complete', () => this._sync());
         // layoutManager nối 'in-fullscreen-changed' từ lúc khởi động nên đã cập nhật inFullscreen trước.
         this._connect(global.display, 'in-fullscreen-changed', () => this._sync());
         this._connect(Main.layoutManager, 'monitors-changed', () => this._sync());
@@ -39,6 +40,7 @@ export class Visibility {
 
     _compute() {
         return !this._isOverviewOpen &&
+            !Main.layoutManager._startingUp &&
             !Main.layoutManager.primaryMonitor?.inFullscreen &&
             !Main.sessionMode?.isLocked &&
             !Main.screenShield?.locked;

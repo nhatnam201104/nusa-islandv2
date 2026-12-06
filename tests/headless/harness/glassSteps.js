@@ -30,12 +30,23 @@ export async function glassSteps(run) {
 
     const opening = await sampleGlass(run, () => send({t: 'open', reason: 'key'}), MOTION_MS + FADE_IN_MS + 400);
     const probe = await run.probe('04-glass-at-rest');
+    const glassActor = P.session().glassActor;
+    const glassPiece = glassActor?.get_first_child();
+    const winActor = P.notchWindow()?.get_compositor_private();
     run.timing('glassOpen', opening);
     run.check('glassHiddenWhileMoving', opening.firstVisibleMs !== null && opening.firstVisibleMs >= MOTION_MS - 50);
     run.check('glassFadesInAfterRest', opening.fullOpacityMs !== null &&
         opening.fullOpacityMs - opening.firstVisibleMs >= FADE_IN_MS - 40 &&
         opening.fullOpacityMs - opening.firstVisibleMs <= FADE_IN_MS + 120);
     run.check('glassMatchesReportedBand', matchesBand(probe.lastGlass));
+    run.check('glassSinglePieceNoOverhang', Boolean(
+        glassActor &&
+        glassActor.get_n_children() === 1 &&
+        glassPiece &&
+        winActor &&
+        probe.lastGlass &&
+        glassPiece.y + glassPiece.height <= Math.round(winActor.y + probe.lastGlass[1] + probe.lastGlass[3])
+    ));
 
     const closing = await sampleGlass(run, () => send({t: 'close', reason: 'key'}), 200);
     run.timing('glassClose', closing);
@@ -44,6 +55,9 @@ export async function glassSteps(run) {
     const contrast = await blurContrast(run);
     run.timing('glassBlurContrast', contrast);
     run.check('glassBlursBackground', contrast.withGlass < contrast.withoutGlass * BLUR_CONTRAST_RATIO);
+    run.check('glassCornerClippedCleanly',
+        contrast.outsideWithGlass >= contrast.outsideWithoutGlass * 0.85 &&
+        Math.abs(contrast.outsideMeanWithGlass - contrast.outsideMeanWithoutGlass) <= 2);
     run.check('glassSettingOffSkipsBlur', contrast.offHidesGlass);
 
     // ABBA ABBA để bù trôi theo thời gian; lấy trung vị vì một block có thể dính GC của gjs.
@@ -127,8 +141,8 @@ function matchesBand(rect) {
         body.y === Math.round(windowActor.y + y) && body.width === Math.round(w);
 }
 
-// Đặt cửa sổ kín chữ sau notch, đo độ tương phản ở nửa dưới dải kính (chỗ client tô mờ nhất) khi có
-// và không có blur. Blur thật thì chữ nhoè, độ lệch chuẩn độ sáng giảm mạnh.
+// Đặt cửa sổ kín chữ sau notch, đo độ tương phản ở nửa dưới dải kính (chỗ client tô mờ nhất)
+// và ở góc ngoài đường bo tròn (đảm bảo clip không tràn ra ngoài góc) khi có và không có blur.
 async function blurContrast(run) {
     const plain = new PlainClient(GLib.build_filenamev([run.harnessDir, 'plainWindow.py']), ['--text']);
     try {
@@ -137,36 +151,58 @@ async function blurContrast(run) {
         const measure = async () => {
             send({t: 'open', reason: 'key'});
             await run.sleep(MOTION_MS + FADE_IN_MS + 300);
-            const value = await bandLuminanceStdDev(run);
+            const stats = await bandAndCornerContrast(run);
             const isGlassShown = P.session().glassActor.visible;
             send({t: 'close', reason: 'key'});
             await run.sleep(MOTION_MS + 200);
-            return {value, isGlassShown};
+            return {...stats, isGlassShown};
         };
         setGlassSetting(true);
         const on = await measure();
         setGlassSetting(false);
         const off = await measure();
         setGlassSetting(true);
-        return {withGlass: on.value, withoutGlass: off.value, offHidesGlass: on.isGlassShown && !off.isGlassShown};
+        return {
+            withGlass: on.band,
+            withoutGlass: off.band,
+            outsideWithGlass: on.outsideCorner,
+            outsideWithoutGlass: off.outsideCorner,
+            outsideMeanWithGlass: on.outsideMean,
+            outsideMeanWithoutGlass: off.outsideMean,
+            offHidesGlass: on.isGlassShown && !off.isGlassShown,
+        };
     } finally {
         plain.destroy();
     }
 }
 
-async function bandLuminanceStdDev(run) {
+async function bandAndCornerContrast(run) {
     const rect = P.session().lastGlass;
     const windowActor = P.notchWindow()?.get_compositor_private();
     if (!rect || !windowActor)
-        return null;
+        return {band: null, outsideCorner: null, outsideMean: null};
     const [x, y, w, h, r] = rect;
-    const area = {
+    const bandStats = await areaLuminanceStats(run, 'glass-band', {
         x: Math.round(windowActor.x + x + r),
         y: Math.round(windowActor.y + y + h * 0.55),
         w: Math.round(w - 2 * r),
         h: Math.round(h * 0.45 - r * 0.3),
+    });
+    const outsideStats = await areaLuminanceStats(run, 'glass-corner-outside', {
+        x: Math.round(windowActor.x + x + 1),
+        y: Math.round(windowActor.y + y + h - 12),
+        w: 3,
+        h: 11,
+    });
+    return {
+        band: bandStats.stddev,
+        outsideCorner: outsideStats.stddev,
+        outsideMean: outsideStats.mean,
     };
-    const path = GLib.build_filenamev([run.outDir, `glass-band-${GLib.get_monotonic_time()}.png`]);
+}
+
+async function areaLuminanceStats(run, tag, area) {
+    const path = GLib.build_filenamev([run.outDir, `${tag}-${GLib.get_monotonic_time()}.png`]);
     const stream = Gio.File.new_for_path(path).replace(null, false, Gio.FileCreateFlags.NONE, null);
     await new Shell.Screenshot().screenshot_area(area.x, area.y, area.w, area.h, stream);
     stream.close(null);
@@ -184,7 +220,10 @@ async function bandLuminanceStdDev(run) {
         }
     }
     const mean = sum / n;
-    return Math.round(Math.sqrt(Math.max(0, sumSq / n - mean * mean)) * 100) / 100;
+    return {
+        stddev: Math.round(Math.sqrt(Math.max(0, sumSq / n - mean * mean)) * 100) / 100,
+        mean: Math.round(mean * 100) / 100,
+    };
 }
 
 async function cpuOverCycles(run) {
