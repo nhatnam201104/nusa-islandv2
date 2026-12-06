@@ -8,6 +8,7 @@ use gtk::{graphene, gsk};
 
 use crate::feature::{CollapsedParts, FeatureId};
 use crate::layout::{self, Layer};
+use crate::metrics::{PanelSize, View};
 use crate::shape::{Outline, Rect};
 
 /// Widget của một lớp, do feature dựng (qua host).
@@ -70,11 +71,16 @@ impl Layers {
         }
     }
 
-    /// Màn ở giữa mép trên đúng cỡ màn; nội dung thu gọn đặt theo hình thu gọn riêng của chính
-    /// feature đó (`collapsed_for`), nên khi cross-fade giữa hai bề rộng khác nhau lớp cũ không nhảy.
-    pub fn allocate(&self, collapsed_for: impl Fn(FeatureId) -> Outline) {
+    /// Màn ở giữa mép trên đúng cỡ màn (riêng `View::Home` co giãn theo `home_width`); nội dung thu
+    /// gọn đặt theo hình thu gọn riêng của chính feature đó (`collapsed_for`), nên khi cross-fade
+    /// giữa hai bề rộng khác nhau lớp cũ không nhảy.
+    pub fn allocate(&self, home_width: f64, collapsed_for: impl Fn(FeatureId) -> Outline) {
         for (&layer, widgets) in &self.built {
             let rect = match layer {
+                Layer::View(View::Home) => layout::view_layer_rect(PanelSize {
+                    width: home_width,
+                    height: layout::HOME_HEIGHT,
+                }),
                 Layer::View(_) => layout::layer_rect(layer, &Outline::collapsed()),
                 Layer::Collapsed(id) => layout::layer_rect(layer, &collapsed_for(id)),
             };

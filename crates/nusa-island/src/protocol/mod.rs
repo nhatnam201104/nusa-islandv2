@@ -15,7 +15,7 @@ use std::fmt;
 pub use self::core::{
     DockSize, GlassRect, LogLevel, Monitor, OpenReason, Outbound, RevealReason, encode_line,
 };
-use crate::feature::{FeatureIn, FeatureOut, clipboard, media, system};
+use crate::feature::{FeatureIn, FeatureOut, HomeSlot, clipboard, media, system};
 
 pub const PROTO_VERSION: u32 = 1;
 
@@ -47,6 +47,10 @@ pub enum Inbound {
     Reveal {
         on: bool,
         reason: RevealReason,
+    },
+    /// Danh sách và thứ tự các ô trên màn `Home` từ GSettings `home-slots`.
+    HomeSlots {
+        slots: Vec<HomeSlot>,
     },
     /// Tin `<feature>.*`. Controller chuyển cho `feature::host`, không tới `Model`.
     Feature(FeatureIn),

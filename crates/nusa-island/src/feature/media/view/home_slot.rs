@@ -1,7 +1,7 @@
-//! Ô Media `HomeSlot::Media` trên màn home (`224 × 146`, Mốc 2, T9).
+//! Ô Media `HomeSlot::Media` trên màn home (`280 × 183` @ 1,25×, Mốc 2, T9).
 //!
-//! Toạ độ khớp tuyệt đối `spikes/notch-window/extension/nook/views/home.py::_media`:
-//! ảnh bìa `85 × 85` ở `(12, 38)`, bấm ảnh bìa chuyển sang `View::Music` qua `Ports::select`.
+//! Toạ độ quy đổi theo tỷ lệ `PT_SCALE = 1,25` từ `spikes/notch-window/extension/nook/views/home.py`:
+//! ảnh bìa `106 × 106` ở `(15, 47.5)`, bấm ảnh bìa chuyển sang `View::Music` qua `Ports::select`.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -23,11 +23,12 @@ use super::parts::{
 use super::{CSS_ROOT, attach_scroll_controller, ensure_css};
 use crate::feature::HomeSlot;
 use crate::layout;
+use crate::metrics::{pt, pt_f32, pt_i32};
 
-const ART_SIZE: i32 = 85;
+const ART_SIZE: i32 = pt_i32(85.0);
 const ART_RADIUS_RATIO: f64 = 0.12;
-const TRANSPORT_Y: f64 = 90.0;
-const TIMELINE_Y: f64 = 115.0;
+const TRANSPORT_Y: f64 = pt(90.0);
+const TIMELINE_Y: f64 = pt(115.0);
 const TICK_INTERVAL_MS: u64 = 1000;
 
 /// Dữ liệu hiển thị thuần cho `HomeSlot::Media`, tách khỏi GTK để unit test đầy đủ.
@@ -92,15 +93,15 @@ pub(super) fn should_run_home_timer(snap: &PlayerSnapshot, lifecycle: MediaLifec
         && snap.status == PlaybackStatus::Playing
 }
 
-/// Dựng widget ô Media trên màn home (`224 × 146`).
+/// Dựng widget ô Media trên màn home (`280 × 183`).
 pub(in crate::feature::media) fn build(media: &Media) -> gtk::Widget {
-    let rect = layout::home_slot_rect(HomeSlot::Media);
+    let size = layout::home_slot_size(HomeSlot::Media);
     let fixed = gtk::Fixed::new();
-    fixed.set_size_request(rect.w as i32, rect.h as i32);
+    fixed.set_size_request(size.width as i32, size.height as i32);
     fixed.add_css_class(CSS_ROOT);
     ensure_css(&fixed);
 
-    // Ảnh bìa `85 × 85` tại `(12, 38)`: luôn bấm được (kể cả trạng thái trống Q7) để mở `View::Music`.
+    // Ảnh bìa `106 × 106` tại `(15, 47.5)`: luôn bấm được (kể cả trạng thái trống Q7) để mở `View::Music`.
     let art = ArtWidget::new(ART_SIZE, ART_RADIUS_RATIO);
     art.set_cursor_from_name(Some("pointer"));
     let click_art = gtk::GestureClick::new();
@@ -111,48 +112,56 @@ pub(in crate::feature::media) fn build(media: &Media) -> gtk::Widget {
         });
     }
     art.add_controller(click_art);
-    place(&fixed, &art, 12.0, 38.0, None, None);
+    place(
+        &fixed,
+        &art,
+        pt(12.0),
+        pt(38.0),
+        Some(f64::from(ART_SIZE)),
+        Some(f64::from(ART_SIZE)),
+    );
 
     let title = make_label("", &["t13", "w7"], 0.5, true);
-    place_text(&fixed, &title, 107.0, 55.0, 112.0, 17.0);
+    place_text(&fixed, &title, pt(107.0), pt(55.0), pt(112.0), pt(17.0));
 
     let artist = make_label("", &["t12", "w5", "dim"], 0.5, true);
-    place_text(&fixed, &artist, 107.0, 69.0, 112.0, 15.0);
+    place_text(&fixed, &artist, pt(107.0), pt(69.0), pt(112.0), pt(15.0));
 
-    // Cụm điều khiển: size 18, vùng bấm 28 × 24 tại `cy = 90`.
+    // Cụm điều khiển: size 23, vùng bấm 35 × 30 tại `cy = 112.5`.
+    let transport_icon_px = pt_i32(18.0);
     let prev_btn = {
         let media = media.clone();
-        IconActionButton::new("media-seek-backward-symbolic", 18, move || {
+        IconActionButton::new("media-seek-backward-symbolic", transport_icon_px, move || {
             media.send_command(ControlAction::Prev);
         })
     };
-    place_center(&fixed, prev_btn.widget(), 122.0, TRANSPORT_Y, 28.0, 24.0);
+    place_center(&fixed, prev_btn.widget(), pt(122.0), TRANSPORT_Y, pt(28.0), pt(24.0));
 
     let play_btn = {
         let media = media.clone();
-        IconActionButton::new("media-playback-start-symbolic", 18, move || {
+        IconActionButton::new("media-playback-start-symbolic", transport_icon_px, move || {
             media.send_command(ControlAction::PlayPause);
         })
     };
-    place_center(&fixed, play_btn.widget(), 162.0, TRANSPORT_Y, 28.0, 24.0);
+    place_center(&fixed, play_btn.widget(), pt(162.0), TRANSPORT_Y, pt(28.0), pt(24.0));
 
     let next_btn = {
         let media = media.clone();
-        IconActionButton::new("media-seek-forward-symbolic", 18, move || {
+        IconActionButton::new("media-seek-forward-symbolic", transport_icon_px, move || {
             media.send_command(ControlAction::Next);
         })
     };
-    place_center(&fixed, next_btn.widget(), 200.0, TRANSPORT_Y, 28.0, 24.0);
+    place_center(&fixed, next_btn.widget(), pt(200.0), TRANSPORT_Y, pt(28.0), pt(24.0));
 
-    // Dòng thời gian: elapsed `x=111, w=26, h=12`; progress `39 × 4` ở `(141, 113)`; remaining `x=183, w=32, h=12`.
+    // Dòng thời gian theo tỷ lệ 1,25×.
     let elapsed = make_label("", &["t9", "w5", "dim"], 0.0, false);
-    place_text(&fixed, &elapsed, 111.0, TIMELINE_Y, 26.0, 12.0);
+    place_text(&fixed, &elapsed, pt(111.0), TIMELINE_Y, pt(26.0), pt(12.0));
 
-    let progress = ProgressWidget::new(39, 4, 4.0);
-    place(&fixed, &progress, 141.0, 113.0, None, None);
+    let progress = ProgressWidget::new(pt_i32(39.0), pt_i32(4.0), pt_f32(4.0));
+    place(&fixed, &progress, pt(141.0), pt(113.0), None, None);
 
     let remaining = make_label("", &["t9", "w5", "dim"], 1.0, false);
-    place_text(&fixed, &remaining, 183.0, TIMELINE_Y, 32.0, 12.0);
+    place_text(&fixed, &remaining, pt(183.0), TIMELINE_Y, pt(32.0), pt(12.0));
 
     let update_timeline = {
         let elapsed = elapsed.clone();

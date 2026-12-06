@@ -3,6 +3,6 @@
   "name": "Nusa Island – headless test harness",
   "description": "Test only. Drives the nusa-island extension inside a sandboxed headless gnome-shell and writes report.json. Never install in a real session.",
   "shell-version": ["50"],
-  "session-modes": ["user"],
+  "session-modes": ["user", "unlock-dialog"],
   "url": "https://github.com/nhatnam201104/nusa-islandv2"
 }

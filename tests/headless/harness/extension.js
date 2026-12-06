@@ -25,7 +25,7 @@ const CYCLES = Number(GLib.getenv('NUSA_TEST_CYCLES') ?? 20);
 const SETTLE_MS = 700;
 const POLL_MS = 5;
 const WAIT_MS = 15000;
-const SHOT_HEIGHT = 260;
+const SHOT_HEIGHT = 320;
 
 Gio._promisify(Shell.Screenshot.prototype, 'screenshot_area');
 

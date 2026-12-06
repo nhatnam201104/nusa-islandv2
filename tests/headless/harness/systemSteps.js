@@ -108,14 +108,14 @@ async function runSystemScenario(run) {
 
     const backend = new SystemFakeBackend();
     try {
-        // 1. OSD khi notch ẩn -> mở rộng 312 × 34 (> 250 px) trong 1500 ms rồi ẩn sau hide-delay.
+        // 1. OSD khi notch ẩn -> mở rộng 390 × 43 (> 300 px) trong 1500 ms rồi ẩn sau hide-delay.
         backend.resetCounters();
         backend.triggerOsd({iconName: 'audio-volume-medium-symbolic', label: 'Headphones', level: 0.65});
         const osdReveal = await run.waitPick(P.PILL, true, 1500);
         await run.sleep(MOTION_MS + 80);
 
-        const wideLeft = P.pickAt({dx: 410, dy: 17});
-        const wideRight = P.pickAt({dx: 690, dy: 17});
+        const wideLeft = P.pickAt({dx: 515, dy: 20});
+        const wideRight = P.pickAt({dx: 865, dy: 20});
         const primaryIdx = Main.layoutManager.primaryIndex ?? 0;
         const suppressedNative = backend.nativeShowCalls.filter(c => c.monitorIndex === primaryIdx).length === 0 &&
             backend.nativeCancelCalls.includes(primaryIdx);
@@ -177,25 +177,26 @@ async function runSystemScenario(run) {
         await run.waitFor(() => P.session()?.debugState?.state?.view === 'home', 'open home for system slots', 2000);
         await run.sleep(500);
 
-        const mixerPicked = P.pickAt({dx: 580, dy: 70}) === 'notch';
-        const metersPicked = P.pickAt({dx: 740, dy: 70}) === 'notch';
-        const mixerInk = await captureRegionHasInk(run, 509, 25, 170, 110, 'mixer-two');
-        const metersInk = await captureRegionHasInk(run, 680, 25, 170, 110, 'meters');
+        // Home 3 ô rộng 708 px từ dx = 336: Mixer ở dx = 617..830, Meters ở dx = 831..1044.
+        const mixerPicked = P.pickAt({dx: 617 + 106, dy: 90}) === 'notch';
+        const metersPicked = P.pickAt({dx: 831 + 106, dy: 90}) === 'notch';
+        const mixerInk = await captureRegionHasInk(run, 617, 32, 213, 138, 'mixer-two');
+        const metersInk = await captureRegionHasInk(run, 831, 32, 213, 138, 'meters');
 
         backend.setAudioPreset('four-apps');
         await run.sleep(200);
-        const mixerFourInk = await captureRegionHasInk(run, 509, 25, 170, 110, 'mixer-four');
+        const mixerFourInk = await captureRegionHasInk(run, 617, 32, 213, 138, 'mixer-four');
 
-        // Click icon mute loa chính (dx = 509 + 10 + 13 = 532, dy = 42), thanh âm lượng (dx = 632, dy = 42),
-        // và icon mute app đầu tiên (dx = 532, dy = 73).
+        // Click icon mute loa chính (dx = 617 + 29 = 646, dy = 52), thanh âm lượng (dx = 617 + 140 = 757, dy = 52),
+        // và icon mute app đầu tiên (dx = 646, dy = 91).
         backend.resetCounters();
-        await run.pointer.click(P.screenPoint({dx: 532, dy: 42}));
+        await run.pointer.click(P.screenPoint({dx: 646, dy: 52}));
         await run.waitFor(() => backend.commands.some(c => c.type === 'mute' && c.id === 1),
             'master mute audio_cmd', 1500);
-        await run.pointer.click(P.screenPoint({dx: 632, dy: 42}));
+        await run.pointer.click(P.screenPoint({dx: 757, dy: 52}));
         await run.waitFor(() => backend.commands.some(c => c.type === 'volume' && c.id === 1),
             'master volume audio_cmd', 1500);
-        await run.pointer.click(P.screenPoint({dx: 532, dy: 73}));
+        await run.pointer.click(P.screenPoint({dx: 646, dy: 91}));
         await run.waitFor(() => backend.commands.some(c => c.type === 'mute' && c.id === 101),
             'app stream mute audio_cmd', 1500);
 
@@ -230,7 +231,7 @@ async function runSystemScenario(run) {
         send({t: 'open', reason: 'key'});
         await run.waitFor(() => P.session()?.debugState?.state?.view === 'home', 'reopen home after crash', 2000);
         await run.sleep(500);
-        await run.pointer.click(P.screenPoint({dx: 532, dy: 73}));
+        await run.pointer.click(P.screenPoint({dx: 646, dy: 91}));
         await run.waitFor(() => backend.commands.some(c => c.type === 'mute' && c.id === 101),
             'app stream mute after respawn resync', 1500);
         run.check('systemCrashRespawnResyncsAudioState',

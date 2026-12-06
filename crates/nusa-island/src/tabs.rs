@@ -4,12 +4,12 @@
 //! Nhắc chữ (`prompter`), Trợ lý (`ai`), Lệnh (`files`). Tab chưa có feature nhận màn vẫn hiện
 //! (mờ) nhưng không bấm được; tab `demo` (chỉ bản debug khi bật) nối thêm sau cùng.
 
-use crate::metrics::{TABBAR_GAP, TABBAR_HEIGHT, TABBAR_ICON_STEP, TABBAR_WIDTH, View};
+use crate::metrics::{TABBAR_GAP, TABBAR_HEIGHT, TABBAR_ICON_STEP, TABBAR_WIDTH, View, pt};
 use crate::shape::{Outline, Rect};
 
 /// Khoảng đệm hai đầu bên trong viên nang thanh tab và chiều cao viên sáng tab đang chọn.
-pub const PADDING_X: f64 = 5.0;
-pub const PILL_HEIGHT: f64 = 21.0;
+pub const PADDING_X: f64 = pt(5.0);
+pub const PILL_HEIGHT: f64 = pt(21.0);
 pub const PILL_Y: f64 = (TABBAR_HEIGHT - PILL_HEIGHT) / 2.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -59,7 +59,7 @@ impl TabId {
             TabId::Tray => "Khay",
             TabId::Prompter => "Nhắc chữ",
             TabId::Ai => "Trợ lý",
-            TabId::Files => "Lệnh",
+            TabId::Files => "Clipboard",
             #[cfg(debug_assertions)]
             TabId::Demo => "Demo",
         }

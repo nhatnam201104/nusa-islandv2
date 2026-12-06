@@ -84,6 +84,16 @@ fn parses_visible_and_reveal() {
             reason: RevealReason::Panel
         }
     );
+    assert_eq!(
+        parse_ok(r#"{"t":"home_slots","slots":["media","unknown","meters","media"]}"#),
+        Inbound::HomeSlots {
+            slots: vec![HomeSlot::Media, HomeSlot::Meters]
+        }
+    );
+    assert_eq!(
+        parse_ok(r#"{"t":"home_slots","slots":[]}"#),
+        Inbound::HomeSlots { slots: Vec::new() }
+    );
 }
 
 #[test]
@@ -295,6 +305,9 @@ fn outbound_roundtrips_through_serde() {
         },
         Outbound::Activity { on: true },
         Outbound::Glass { rect: None },
+        Outbound::HomeSlots {
+            slots: vec!["media".into(), "meters".into()],
+        },
         Outbound::Log {
             level: LogLevel::Error,
             msg: "boom".into(),

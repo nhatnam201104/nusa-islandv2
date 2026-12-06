@@ -17,17 +17,20 @@ const HIDE_MAX_MS = 1150;
 const RESPAWN_LIMIT_MS = 2000;
 const TRACK_LENGTH_MS = 200000;
 
-// Toạ độ surface 1100 × 420 (layout.rs + milestone-2-plan.md):
-// - Home 1050 × 146 bắt đầu ở dx = 25; ô Media nằm ở (0, 0), ảnh bìa 85 × 85 tại (12..97, 38..123).
-const HOME_ORIGIN_X = 25;
-const HOME_MEDIA_ART = {dx: HOME_ORIGIN_X + 54, dy: 80};
-// - Màn Music 365 × 193 căn giữa: dx = (1100 - 365) / 2 = 367.5, dy = 0.
-const MUSIC_ORIGIN_X = (1100 - 365) / 2;
-const MUSIC_PLAY_PAUSE = {dx: MUSIC_ORIGIN_X + 208, dy: 153};
-const MUSIC_NEXT = {dx: MUSIC_ORIGIN_X + 281, dy: 153};
-const MUSIC_PREV = {dx: MUSIC_ORIGIN_X + 135, dy: 153};
-// Thanh tiến độ: x = 48..315 (w = 267), cy = 114.5 → giữa thanh ở x = 181.5 (50%).
-const MUSIC_SEEK_HALF = {dx: MUSIC_ORIGIN_X + 48 + 267 * 0.5, dy: 114.5};
+// Toạ độ surface 1380 × 528 (layout.rs, tỷ lệ 1,25×):
+// - Home 3 ô đang bật rộng 708 × 183 bắt đầu ở dx = 336; ảnh bìa 106 × 106 tại (15..121, 47.5..153.5).
+const CENTER_X = 690;
+const COLLAPSED_W = 290;
+const COLLAPSED_H = 43;
+const HOME_ORIGIN_X = (1380 - 708) / 2;
+const HOME_MEDIA_ART = {dx: HOME_ORIGIN_X + 68, dy: 100};
+// - Màn Music 456 × 241 căn giữa: dx = (1380 - 456) / 2 = 462, dy = 0.
+const MUSIC_ORIGIN_X = (1380 - 456) / 2;
+const MUSIC_PLAY_PAUSE = {dx: MUSIC_ORIGIN_X + 260, dy: 191.25};
+const MUSIC_NEXT = {dx: MUSIC_ORIGIN_X + 351.25, dy: 191.25};
+const MUSIC_PREV = {dx: MUSIC_ORIGIN_X + 168.75, dy: 191.25};
+// Thanh tiến độ: x = 60..394 (w = 334), cy = 143.125 → giữa thanh ở 50%.
+const MUSIC_SEEK_HALF = {dx: MUSIC_ORIGIN_X + 60 + 334 * 0.5, dy: 143.125};
 
 function send(msg) {
     if (!P.session()?.notchClient?.send(msg))
@@ -80,10 +83,10 @@ async function samplePoint(run, point, tag) {
 
 async function sampleCollapsedArtAndWave(run, tag) {
     const dock = P.session().debugState.dock;
-    const cw = dock ? dock.w : 232;
-    const ch = dock ? dock.h : 34;
-    const art = await samplePoint(run, {dx: 550 - cw / 2 + ch / 2, dy: ch / 2}, `${tag}-art`);
-    const wave = await samplePoint(run, {dx: 550 + cw / 2 - 19, dy: ch / 2}, `${tag}-wave`);
+    const cw = dock ? dock.w : COLLAPSED_W;
+    const ch = dock ? dock.h : COLLAPSED_H;
+    const art = await samplePoint(run, {dx: CENTER_X - cw / 2 + ch / 2, dy: ch / 2}, `${tag}-art`);
+    const wave = await samplePoint(run, {dx: CENTER_X + cw / 2 - 24, dy: ch / 2}, `${tag}-wave`);
     return {art, wave};
 }
 
@@ -99,12 +102,12 @@ async function resetLastViewToHome(run) {
     const view = P.session()?.debugState?.state?.view;
     if (view !== 'home') {
         const hasDemo = GLib.getenv('NUSA_DEMO') === '1';
-        const barWidth = hasDemo ? 242 + 26.5 : 242;
-        const barLeft = 550 - barWidth / 2;
-        const homeX = barLeft + 5 + 26.5 / 2;
-        // Đang ở `music` (193) hoặc màn khác: tính toạ độ Y thanh tab theo màn hiện tại.
-        const panelHeight = view === 'music' ? 193 : 146;
-        const tabY = panelHeight + 10 + 13;
+        const barWidth = hasDemo ? 302.5 + 33.125 : 302.5;
+        const barLeft = CENTER_X - barWidth / 2;
+        const homeX = barLeft + 6.25 + 33.125 / 2;
+        // Đang ở `music` (241) hoặc màn khác: tính toạ độ Y thanh tab theo màn hiện tại.
+        const panelHeight = view === 'music' ? 241 : 183;
+        const tabY = panelHeight + 12.5 + 33.75 / 2;
         await run.pointer.click(P.screenPoint({dx: homeX, dy: tabY}));
         await run.waitFor(() => P.session()?.debugState?.state?.view === 'home', 'chuyển lại tab Chính', 2000);
         await run.sleep(400);
@@ -344,9 +347,9 @@ export const steps = [
             // 8. Cuộn trên vùng media của notch thu gọn → nhận 1 lệnh Next, lần cuộn thứ hai trong 600 ms bị khoá.
             player1.clearCommands();
             const dock = P.session().debugState.dock;
-            const cw = dock ? dock.w : 232;
-            const ch = dock ? dock.h : 34;
-            run.pointer.moveTo(...P.screenPoint({dx: 550 - cw / 2 + ch / 2, dy: ch / 2}));
+            const cw = dock ? dock.w : COLLAPSED_W;
+            const ch = dock ? dock.h : COLLAPSED_H;
+            run.pointer.moveTo(...P.screenPoint({dx: CENTER_X - cw / 2 + ch / 2, dy: ch / 2}));
             await run.sleep(100);
             run.pointer._device.notify_discrete_scroll(
                 GLib.get_monotonic_time(),

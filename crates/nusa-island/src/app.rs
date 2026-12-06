@@ -13,7 +13,7 @@ use gtk::{gio, glib, graphene, gsk};
 
 use crate::feature::host::{Host, HostPorts};
 use crate::feature::{HomeSlot, ViewTarget};
-use crate::layout::Layer;
+use crate::layout::{HomeLayout, Layer};
 use crate::metrics::View;
 use crate::model::{Mode, Model};
 use crate::notch::{ContentHooks, HomeView, LayerWidgets, NotchWindow, PointerHooks, StageHooks};
@@ -47,6 +47,10 @@ struct Controller {
     host: OnceCell<Host>,
     home: OnceCell<HomeView>,
     owner_slots: OnceCell<[Option<gtk::Widget>; HomeSlot::COUNT]>,
+    is_home_active: Cell<bool>,
+    is_dragging_home: Cell<bool>,
+    #[cfg(debug_assertions)]
+    demo_filled_mask: Cell<u8>,
     leave_timer: RefCell<Option<glib::SourceId>>,
     /// Hẹn giờ duy nhất cho hạn gần nhất của bảng activity. Không có loại ngắn thì không có.
     activity_timer: RefCell<Option<glib::SourceId>>,
@@ -72,6 +76,10 @@ fn activate(app: &gtk::Application) {
         host: OnceCell::new(),
         home: OnceCell::new(),
         owner_slots: OnceCell::new(),
+        is_home_active: Cell::new(false),
+        is_dragging_home: Cell::new(false),
+        #[cfg(debug_assertions)]
+        demo_filled_mask: Cell::new(0),
         leave_timer: RefCell::new(None),
         activity_timer: RefCell::new(None),
         snapshots,
@@ -80,10 +88,12 @@ fn activate(app: &gtk::Application) {
     let host = Host::new(features, host_ports(&ctl));
     let tabs = TabBar::new(&host.owned_views());
     let collapsed_widths = host.collapsed_widths();
+    let owned_home_slots = host.owned_home_slots();
     ctl.model.set(
         Model::new()
             .with_tabs(tabs)
-            .with_collapsed_widths(collapsed_widths),
+            .with_collapsed_widths(collapsed_widths)
+            .with_available_home_slots(&owned_home_slots),
     );
     if ctl.host.set(host).is_err() {
         unreachable!("host is set once in activate");
@@ -131,16 +141,14 @@ fn content_hooks(ctl: &Rc<Controller>) -> ContentHooks {
             }
         }),
         on_active: Box::new(move |layer, on| {
-            with(&active, |c| {
-                c.with_host(|h| match layer {
-                    Layer::View(View::Home) => h.set_home_active(on),
-                    Layer::View(view) => {
-                        if let Some(owner) = h.owner_of_view(view) {
-                            h.set_active(owner, ViewTarget::View(view), on);
-                        }
+            with(&active, |c| match layer {
+                Layer::View(View::Home) => c.set_home_layer_active(on),
+                Layer::View(view) => c.with_host(|h| {
+                    if let Some(owner) = h.owner_of_view(view) {
+                        h.set_active(owner, ViewTarget::View(view), on);
                     }
-                    Layer::Collapsed(id) => h.set_active(id, ViewTarget::Collapsed, on),
-                })
+                }),
+                Layer::Collapsed(id) => c.with_host(|h| h.set_active(id, ViewTarget::Collapsed, on)),
             })
         }),
     }
@@ -226,14 +234,46 @@ impl Controller {
         self.window.get()
     }
 
-    fn dispatch(&self, step: impl FnOnce(Model) -> (Model, Vec<Outbound>)) {
+    fn dispatch(self: &Rc<Self>, step: impl FnOnce(Model) -> (Model, Vec<Outbound>)) {
+        let prev_layout = self.model.get().home_layout();
         let (model, out) = step(self.model.get());
         self.model.set(model);
         for msg in &out {
             self.send(msg);
         }
+        if model.home_layout() != prev_layout {
+            self.sync_home_after_layout_change(model.home_layout());
+        }
         if let Some(window) = self.window() {
             window.apply(&model, self.content_layer(&model));
+        }
+    }
+
+    fn sync_home_after_layout_change(&self, layout: HomeLayout) {
+        if let Some(home) = self.home.get() {
+            home.apply_layout(layout);
+        }
+        if self.is_home_active.get() {
+            let active = layout.active_slots();
+            self.with_host(|h| h.sync_home_active(true, &active));
+        }
+    }
+
+    fn set_home_layer_active(&self, on: bool) {
+        self.is_home_active.set(on);
+        if !on && let Some(home) = self.home.get() {
+            home.reset_edit_mode();
+        }
+        let active = self.model.get().home_layout().active_slots();
+        self.with_host(|h| h.sync_home_active(on, &active));
+    }
+
+    fn set_home_dragging(self: &Rc<Self>, dragging: bool) {
+        self.is_dragging_home.set(dragging);
+        if dragging {
+            self.cancel_leave_timer();
+        } else if !self.model.get().is_hovered() {
+            self.start_leave_timer(Rc::downgrade(self));
         }
     }
 
@@ -248,9 +288,22 @@ impl Controller {
         }
     }
 
-    fn ensure_home(&self) -> &HomeView {
+    fn ensure_home(self: &Rc<Self>) -> &HomeView {
         self.home.get_or_init(|| {
-            let home = HomeView::new();
+            let (weak_layout, weak_drag) = (Rc::downgrade(self), Rc::downgrade(self));
+            let on_layout_change: Rc<dyn Fn(HomeLayout)> = Rc::new(move |next| {
+                with(&weak_layout, |c| {
+                    c.dispatch(|m| m.set_home_layout_from_user(next));
+                });
+            });
+            let on_drag_active: Rc<dyn Fn(bool)> = Rc::new(move |dragging| {
+                with(&weak_drag, |c| c.set_home_dragging(dragging));
+            });
+            let home = HomeView::new(
+                self.model.get().home_layout(),
+                on_layout_change,
+                on_drag_active,
+            );
             let owners = std::array::from_fn(|i| {
                 let slot = HomeSlot::ALL[i];
                 let widget = self.host.get().and_then(|h| h.build_home_slot(slot));
@@ -265,7 +318,29 @@ impl Controller {
     }
 
     #[cfg(debug_assertions)]
-    fn set_demo_home_slot(&self, slot: HomeSlot, on: bool) {
+    fn available_home_slots_with_demo(&self) -> Vec<HomeSlot> {
+        let mask = self.demo_filled_mask.get();
+        HomeSlot::ALL
+            .into_iter()
+            .filter(|&slot| {
+                self.host
+                    .get()
+                    .is_some_and(|h| h.owner_of_slot(slot).is_some())
+                    || (mask & (1 << slot.index())) != 0
+            })
+            .collect()
+    }
+
+    #[cfg(debug_assertions)]
+    fn set_demo_home_slot(self: &Rc<Self>, slot: HomeSlot, on: bool) {
+        let bit = 1u8 << slot.index();
+        let next_mask = if on {
+            self.demo_filled_mask.get() | bit
+        } else {
+            self.demo_filled_mask.get() & !bit
+        };
+        self.demo_filled_mask.set(next_mask);
+
         let home = self.ensure_home();
         if on {
             home.set_slot(slot, Some(crate::feature::demo::view::slot_block(slot)));
@@ -276,6 +351,8 @@ impl Controller {
                 .and_then(|arr| arr[slot.index()].clone());
             home.set_slot(slot, owner);
         }
+        let available = self.available_home_slots_with_demo();
+        self.dispatch(|m| (m.with_available_home_slots(&available), Vec::new()));
     }
 
     fn send(&self, msg: &Outbound) {
@@ -293,7 +370,7 @@ impl Controller {
 
     fn start_leave_timer(&self, weak: Weak<Controller>) {
         self.cancel_leave_timer();
-        if !matches!(self.model.get().mode(), Mode::Expanded(_)) {
+        if self.is_dragging_home.get() || !matches!(self.model.get().mode(), Mode::Expanded(_)) {
             return;
         }
         let id = glib::timeout_add_local_once(COLLAPSE_AFTER_LEAVE, move || {
@@ -312,7 +389,7 @@ impl Controller {
         }
     }
 
-    fn handle_line(&self, line: &str) {
+    fn handle_line(self: &Rc<Self>, line: &str) {
         let msg = match protocol::parse_line(line) {
             Ok(msg) => msg,
             Err(e) => {

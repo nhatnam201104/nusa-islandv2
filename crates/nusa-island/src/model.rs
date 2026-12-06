@@ -4,9 +4,9 @@
 //! Phần GTK (`notch`) chỉ vẽ `target_outline()` bằng animation và áp `input_rects()`.
 
 use crate::activity::ActivityBoard;
-use crate::feature::{ActivityUpdate, FeatureId};
-use crate::layout::Layer;
-use crate::metrics::{TABBAR_GAP, TABBAR_HEIGHT, TABBAR_WIDTH, View};
+use crate::feature::{ActivityUpdate, FeatureId, HomeSlot};
+use crate::layout::{HomeLayout, Layer};
+use crate::metrics::{PanelSize, TABBAR_GAP, TABBAR_HEIGHT, TABBAR_WIDTH, View};
 use crate::protocol::{DockSize, GlassRect, Inbound, LogLevel, Outbound, PROTO_VERSION};
 use crate::shape::{self, Outline, Rect};
 use crate::tabs::TabBar;
@@ -45,6 +45,7 @@ pub struct Model {
     is_hovered: bool,
     last_view: View,
     tabs: TabBar,
+    home_layout: HomeLayout,
     activity: ActivityBoard,
     collapsed_widths: [Option<f64>; FeatureId::COUNT],
     /// Feature đang giữ dạng thu gọn theo lần cập nhật/hết hạn activity gần nhất.
@@ -69,6 +70,7 @@ impl Model {
             is_hovered: false,
             last_view: View::Home,
             tabs: TabBar::empty(),
+            home_layout: HomeLayout::full(),
             activity: ActivityBoard::new(),
             collapsed_widths: [None; FeatureId::COUNT],
             collapsed_holder: None,
@@ -86,6 +88,54 @@ impl Model {
         Self {
             collapsed_widths,
             ..self
+        }
+    }
+
+    /// Đặt tập các ô trên màn `Home` hiện có feature làm chủ (hoặc đang bật `demo.fill`).
+    pub fn with_available_home_slots(self, slots: &[HomeSlot]) -> Self {
+        Self {
+            home_layout: self.home_layout.with_available(slots),
+            ..self
+        }
+    }
+
+    /// Áp cấu hình thứ tự / ẩn-hiện các ô từ GSettings (`Inbound::HomeSlots`) — không phát lại
+    /// `Outbound::HomeSlots` để tránh vòng lặp phản hồi với extension.
+    pub fn with_configured_home_slots(self, slots: &[HomeSlot]) -> Self {
+        Self {
+            home_layout: self.home_layout.with_configured(slots),
+            ..self
+        }
+    }
+
+    /// Người dùng kéo-thả sắp xếp hoặc ẩn/khôi phục ô ngay trên màn `Home`.
+    /// Phát `Outbound::HomeSlots` về extension khi danh sách cấu hình đổi.
+    pub fn set_home_layout_from_user(self, next: HomeLayout) -> (Self, Vec<Outbound>) {
+        let prev_cfg = self.home_layout.configured_slots();
+        let next_cfg = next.configured_slots();
+        let updated = Self {
+            home_layout: next,
+            ..self
+        };
+        if next_cfg == prev_cfg {
+            return (updated, Vec::new());
+        }
+        let slots = next_cfg
+            .into_iter()
+            .map(|s| s.as_str().to_owned())
+            .collect();
+        (updated, vec![Outbound::HomeSlots { slots }])
+    }
+
+    pub fn home_layout(&self) -> HomeLayout {
+        self.home_layout
+    }
+
+    /// Kích thước thực của một màn (riêng `View::Home` co giãn theo `home_layout`).
+    pub fn view_size(&self, view: View) -> PanelSize {
+        match view {
+            View::Home => self.home_layout.panel_size(),
+            _ => view.size(),
         }
     }
 
@@ -171,6 +221,7 @@ impl Model {
                 self.with_mode(Mode::Hidden)
             }
             Inbound::Reveal { .. } => (self, Vec::new()),
+            Inbound::HomeSlots { ref slots } => (self.with_configured_home_slots(slots), Vec::new()),
             // Controller chuyển tin của feature cho `feature::host`, không qua đây.
             Inbound::Feature(_) => (self, Vec::new()),
         }
@@ -309,7 +360,7 @@ impl Model {
         match self.mode {
             Mode::Hidden => Outline::hidden(),
             Mode::Collapsed => self.collapsed_outline(),
-            Mode::Expanded(view) => Outline::expanded(view),
+            Mode::Expanded(view) => Outline::expanded_size(self.view_size(view)),
         }
     }
 

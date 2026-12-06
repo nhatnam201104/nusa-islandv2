@@ -17,11 +17,12 @@ use super::super::{Media, MediaLifecycle};
 use super::parts::ArtWidget;
 use super::{CSS_ROOT, attach_scroll_controller, ensure_css};
 use crate::feature::CollapsedParts;
+use crate::metrics::pt_i32;
 
-const ART_SIZE: i32 = 21;
+const ART_SIZE: i32 = pt_i32(21.0);
 const ART_RADIUS_RATIO: f64 = 0.24;
-const WAVE_SIZE: i32 = 10;
-const WAVE_RIGHT_MARGIN: i32 = 4;
+const WAVE_SIZE: i32 = pt_i32(10.0);
+const WAVE_RIGHT_MARGIN: i32 = pt_i32(4.0);
 const WAVE_INTERVAL_MS: u64 = 250;
 const RESTING_LEVELS: [f64; 3] = [0.25, 0.35, 0.25];
 
@@ -88,12 +89,14 @@ mod wave_imp {
 
     pub struct WaveWidget {
         pub(super) levels: Cell<[f64; 3]>,
+        pub(super) natural_size: Cell<i32>,
     }
 
     impl Default for WaveWidget {
         fn default() -> Self {
             Self {
                 levels: Cell::new(RESTING_LEVELS),
+                natural_size: Cell::new(WAVE_SIZE),
             }
         }
     }
@@ -108,6 +111,14 @@ mod wave_imp {
     impl ObjectImpl for WaveWidget {}
 
     impl WidgetImpl for WaveWidget {
+        fn measure(
+            &self,
+            _orientation: gtk::Orientation,
+            _for_size: i32,
+        ) -> (i32, i32, i32, i32) {
+            (0, self.natural_size.get(), -1, -1)
+        }
+
         fn snapshot(&self, snapshot: &gtk::Snapshot) {
             let w = self.obj().width() as f32;
             let h = self.obj().height() as f32;
@@ -136,7 +147,7 @@ glib::wrapper! {
 impl WaveWidget {
     fn new() -> Self {
         let obj: Self = glib::Object::new();
-        obj.set_size_request(WAVE_SIZE, WAVE_SIZE);
+        obj.imp().natural_size.set(WAVE_SIZE);
         obj.set_margin_end(WAVE_RIGHT_MARGIN);
         obj
     }

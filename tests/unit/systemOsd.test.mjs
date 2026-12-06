@@ -39,7 +39,13 @@ function makeSignalTarget(initial = {}) {
     };
 }
 
-function makeFakeShell({primaryIndex = 0, monitorCount = 2, overviewVisible = false, inFullscreen = false} = {}) {
+function makeFakeShell({
+    primaryIndex = 0,
+    monitorCount = 2,
+    overviewVisible = false,
+    inFullscreen = false,
+    isLocked = false,
+} = {}) {
     const nativeShown = [];
     const origShowCalls = [];
     const origShowAllCalls = [];
@@ -72,10 +78,11 @@ function makeFakeShell({primaryIndex = 0, monitorCount = 2, overviewVisible = fa
     const globalDisplay = makeSignalTarget();
     const primaryMonitor = {inFullscreen};
     const layoutManager = makeSignalTarget({primaryIndex, primaryMonitor});
+    const sessionMode = {isLocked};
 
     return {
         shell: {
-            Main: {osdWindowManager, overview, layoutManager},
+            Main: {osdWindowManager, overview, layoutManager, sessionMode},
             globalDisplay,
         },
         osdWindowManager,
@@ -84,6 +91,7 @@ function makeFakeShell({primaryIndex = 0, monitorCount = 2, overviewVisible = fa
         overview,
         globalDisplay,
         layoutManager,
+        sessionMode,
         primaryMonitor,
         nativeShown,
         origShowCalls,
@@ -149,12 +157,18 @@ test('normalizeOsdLevel safely handles undefined, null, negative, over-amplified
     assert.equal(normalizeOsdLevel(50, 100), 0.5);
 });
 
-test('shouldTakeoverOsd requires enabled setting and visible layer', () => {
+test('shouldTakeoverOsd requires enabled setting, unlocked session, and visible layer', () => {
     assert.equal(shouldTakeoverOsd(), true);
     assert.equal(shouldTakeoverOsd({takeoverEnabled: false}), false);
     assert.equal(shouldTakeoverOsd({overviewVisible: true}), false);
     assert.equal(shouldTakeoverOsd({primaryInFullscreen: true}), false);
-    assert.equal(shouldTakeoverOsd({takeoverEnabled: true, overviewVisible: false, primaryInFullscreen: false}), true);
+    assert.equal(shouldTakeoverOsd({isLocked: true}), false);
+    assert.equal(shouldTakeoverOsd({
+        takeoverEnabled: true,
+        overviewVisible: false,
+        primaryInFullscreen: false,
+        isLocked: false,
+    }), true);
 });
 
 test('show() takes over primary monitor OSD and forwards remaining monitors if any', () => {
@@ -248,20 +262,29 @@ test('fullscreen, overview, unknown icon, and setting toggle pass through to nat
     assert.equal(sent.length, 0);
     assert.equal(env.origShowCalls.length, 2);
 
-    // Đóng overview, tắt setting `system-takeover-osd` -> cho qua.
+    // Đóng overview, khoá màn hình -> cho qua OSD gốc.
     env.overview.emit('hidden');
+    env.sessionMode.isLocked = true;
+    env.osdWindowManager.show(makeIcon(['audio-volume-high-symbolic']), null, [{level: 0.5}]);
+    env.osdWindowManager.showAll(makeIcon(['display-brightness-symbolic']), null, 0.5, 1);
+    assert.equal(sent.length, 0);
+    assert.equal(env.origShowCalls.length, 3);
+    assert.equal(env.origShowAllCalls.length, 2);
+
+    // Mở khoá, tắt setting `system-takeover-osd` -> cho qua.
+    env.sessionMode.isLocked = false;
     takeover = false;
     settings.emit('changed::system-takeover-osd');
     env.osdWindowManager.show(makeIcon(['audio-volume-high-symbolic']), null, [{level: 0.5}]);
     assert.equal(sent.length, 0);
-    assert.equal(env.origShowCalls.length, 3);
+    assert.equal(env.origShowCalls.length, 4);
 
     // Bật lại setting, icon lạ -> cho qua.
     takeover = true;
     settings.emit('changed::system-takeover-osd');
     env.osdWindowManager.show(makeIcon(['input-tablet-symbolic']), 'Tablet', [{level: 0.5}]);
     assert.equal(sent.length, 0);
-    assert.equal(env.origShowCalls.length, 4);
+    assert.equal(env.origShowCalls.length, 5);
 
     // Icon hợp lệ khi thoả mọi điều kiện -> chặn.
     env.osdWindowManager.show(makeIcon(['audio-volume-low-symbolic']), null, [{level: 0.2}]);

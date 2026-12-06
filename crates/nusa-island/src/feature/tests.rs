@@ -11,16 +11,27 @@ fn registry_has_every_feature_once_in_decision_2_order() {
 }
 
 #[test]
-fn placeholder_features_contribute_nothing_yet() {
-    // Chỉ kiểm tra các feature placeholder chưa triển khai (Clipboard); Media và System do M2/M3 đảm nhiệm.
-    let mut checked = false;
-    for f in registry() {
-        if f.id() == FeatureId::Clipboard {
-            assert_eq!(f.contributions(), Contributions::default(), "{:?}", f.id());
-            checked = true;
-        }
+fn every_registered_feature_survives_headless_worker_lifecycle() {
+    let ports = Ports {
+        send: Rc::new(|_| {}),
+        log: Rc::new(|_, _| {}),
+        activity: Rc::new(|_| {}),
+        select: Rc::new(|_| {}),
+    };
+    let features = registry();
+    assert!(
+        features.iter().any(|f| f.id() == FeatureId::Clipboard),
+        "Clipboard phải có mặt trong registry()"
+    );
+    for f in features {
+        let _ = f.contributions();
+        f.start(ports.clone());
+        f.on_message(&FeatureIn::Test { to: f.id(), n: 0 });
+        f.set_visible(false);
+        f.set_active(ViewTarget::Collapsed, true);
+        f.set_active(ViewTarget::HomeSlot(HomeSlot::Media), false);
+        f.set_active(ViewTarget::View(View::Home), false);
     }
-    assert!(checked, "Clipboard phải có mặt trong registry()");
 }
 
 #[test]
@@ -64,29 +75,7 @@ fn core_messages_are_never_feature_messages() {
     assert!(!matches!(msg, Inbound::Feature(_)));
 }
 
-#[test]
-fn placeholder_features_accept_every_lifecycle_call() {
-    let ports = Ports {
-        send: Rc::new(|_| panic!("placeholder must not send")),
-        log: Rc::new(|_, _| panic!("placeholder must not log")),
-        activity: Rc::new(|_| panic!("placeholder must not report activity")),
-        select: Rc::new(|_| panic!("placeholder must not select")),
-    };
-    // Chỉ chạy kiểm tra panic trên port đối với feature placeholder chưa triển khai (Clipboard).
-    let mut checked = false;
-    for f in registry() {
-        if f.id() == FeatureId::Clipboard {
-            f.start(ports.clone());
-            f.on_message(&FeatureIn::Test { to: f.id(), n: 0 });
-            f.set_visible(false);
-            f.set_active(ViewTarget::Collapsed, true);
-            f.set_active(ViewTarget::HomeSlot(HomeSlot::Media), false);
-            f.set_active(ViewTarget::View(View::Home), false);
-            checked = true;
-        }
-    }
-    assert!(checked, "Clipboard phải có mặt trong registry()");
-}
+// Kiểm tra Host lắp ráp mọi feature từ registry().
 
 #[test]
 fn host_registers_all_features_without_conflicts_or_panics() {

@@ -40,6 +40,7 @@ pub struct Target {
     pub layer: Option<Layer>,
     pub dock: Option<DockSize>,
     pub active_view: View,
+    pub home_width: f64,
 }
 
 #[derive(Clone, Copy)]
@@ -84,6 +85,7 @@ mod imp {
         pub(super) collapsed_widths: Cell<[Option<f64>; FeatureId::COUNT]>,
         pub(super) tabs: Cell<TabBar>,
         pub(super) active_view: Cell<Option<View>>,
+        pub(super) home_width: Cell<f64>,
     }
 
     #[glib::object_subclass]
@@ -103,9 +105,10 @@ mod imp {
         fn size_allocate(&self, _width: i32, _height: i32, _baseline: i32) {
             let dock = self.dock.get().flatten();
             let widths = self.collapsed_widths.get();
+            let home_width = self.home_width.get();
             self.layers
                 .borrow()
-                .allocate(|id| layout::collapsed_outline(dock, widths[id.index()]));
+                .allocate(home_width, |id| layout::collapsed_outline(dock, widths[id.index()]));
         }
 
         fn snapshot(&self, snapshot: &gtk::Snapshot) {
@@ -172,6 +175,7 @@ impl Stage {
         stage.set_size_request(SURFACE_WIDTH as i32, SURFACE_HEIGHT as i32);
         stage.imp().tabs.set(tabs);
         stage.imp().collapsed_widths.set(collapsed_widths);
+        stage.imp().home_width.set(View::Home.size().width);
         stage.imp().hooks.replace(Some(hooks));
         stage.imp().content_hooks.replace(Some(Rc::new(content)));
         stage
@@ -182,6 +186,9 @@ impl Stage {
         let imp = self.imp();
         self.ensure_built(target.layer);
         if imp.dock.replace(Some(target.dock)) != Some(target.dock) {
+            self.queue_allocate();
+        }
+        if (imp.home_width.replace(target.home_width) - target.home_width).abs() > f64::EPSILON {
             self.queue_allocate();
         }
         if imp.active_view.replace(Some(target.active_view)) != Some(target.active_view) {

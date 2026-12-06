@@ -1,7 +1,7 @@
-//! Ô `HomeSlot::Mixer` trên màn Home (`170 × 146` tại `x = 484`, Mốc 3 T7).
+//! Ô `HomeSlot::Mixer` trên màn Home (`213 × 183` @ 1,25×, Mốc 3 T7).
 //!
-//! Hàng 1 cố định là Loa chính (`x = 10, y = 29.5, 151 × 25`); vùng dưới là `GtkScrolledWindow`
-//! (`x = 10, y = 60.5, 151 × 56`) chứa các stream ứng dụng, cuộn dọc khi có > 2 ứng dụng.
+//! Hàng 1 cố định là Loa chính; vùng dưới là `GtkScrolledWindow` chứa các stream ứng dụng,
+//! cuộn dọc khi có > 2 ứng dụng.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -10,30 +10,30 @@ use gtk::glib;
 use gtk::prelude::*;
 
 use super::{CSS_ROOT, install_css, make_box, make_label, place, place_text};
+use crate::feature::HomeSlot;
 use crate::feature::system::{AudioNode, AudioState, SystemHandle, SystemOut};
+use crate::layout;
+use crate::metrics::{pt, pt_i32, pt_px};
 
-const SLOT_W: i32 = 170;
-const SLOT_H: i32 = 146;
+const ROW_X: f64 = pt(10.0);
+const ROW_W: f64 = pt_px(151.0);
+const ROW_H: f64 = pt_px(25.0);
+const MASTER_Y: f64 = pt(29.5);
+const APPS_Y: f64 = pt(60.5);
+const APPS_SPACING: i32 = pt_i32(6.0);
+const APPS_H: f64 = 2.0 * ROW_H + APPS_SPACING as f64;
 
-const ROW_X: f64 = 10.0; // 494 - 484
-const ROW_W: f64 = 151.0;
-const ROW_H: f64 = 25.0;
-const MASTER_Y: f64 = 29.5; // cy = 42.0 -> 42 - 12.5
-const APPS_Y: f64 = 60.5; // cy = 73.0 -> 73 - 12.5
-const APPS_H: f64 = 56.0; // 2 * 25 + 6
-const APPS_SPACING: i32 = 6;
-
-const MUTE_HIT_X: f64 = 6.0; // tâm ở cx = 13.0, rộng 14 -> x = 6..20
-const MUTE_HIT_Y: f64 = 5.5;
-const MUTE_HIT_SIZE: f64 = 14.0;
-const ICON_SIZE: i32 = 11;
-const SLIDER_HIT_X: f64 = 24.0;
-const NAME_X: f64 = 25.0;
-const NAME_W: f64 = 82.0;
-const PCT_X: f64 = 104.0;
-const PCT_W: f64 = 40.0;
-const TEXT_CY: f64 = 12.5;
-const TEXT_H: f64 = 16.0;
+const MUTE_HIT_X: f64 = pt(6.0);
+const MUTE_HIT_SIZE: f64 = pt(14.0);
+const MUTE_HIT_Y: f64 = (ROW_H - MUTE_HIT_SIZE) / 2.0;
+const ICON_SIZE: i32 = pt_i32(11.0);
+const SLIDER_HIT_X: f64 = pt(24.0);
+const NAME_X: f64 = pt(25.0);
+const NAME_W: f64 = pt(82.0);
+const PCT_X: f64 = pt(104.0);
+const PCT_W: f64 = pt(40.0);
+const TEXT_CY: f64 = ROW_H / 2.0;
+const TEXT_H: f64 = pt(16.0);
 
 const DRAG_THROTTLE_US: i64 = 40_000;
 
@@ -302,9 +302,10 @@ impl MixerRow {
 }
 
 pub(super) fn build(handle: SystemHandle) -> gtk::Widget {
+    let size = layout::home_slot_size(HomeSlot::Mixer);
     let fixed = gtk::Fixed::new();
     fixed.add_css_class(CSS_ROOT);
-    fixed.set_size_request(SLOT_W, SLOT_H);
+    fixed.set_size_request(size.width as i32, size.height as i32);
     install_css(&fixed);
 
     let master_row = MixerRow::new(true, &handle);

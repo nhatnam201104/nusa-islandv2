@@ -6,7 +6,7 @@
 use gtk::prelude::*;
 use gtk::{gdk, graphene, gsk, pango};
 
-use crate::metrics::View;
+use crate::metrics::{View, pt as scale_pt};
 use crate::shape::{Outline, Rect, Rgba};
 use crate::tabs::{TabBar, TabId};
 
@@ -50,11 +50,11 @@ const ICON_DIM: Rgba = Rgba {
 
 const TABBAR_BORDER_WIDTH: f32 = 1.0;
 const MIN_VISIBLE_ALPHA: f64 = 0.001;
-const ICON_SIZE: f64 = 12.0;
-const PILL_ICON_PAD_LEFT: f64 = 6.5;
-const PILL_LABEL_GAP: f64 = 4.0;
-const PILL_PAD_RIGHT: f64 = 6.0;
-const LABEL_FONT_PX: f64 = 9.5;
+const ICON_SIZE: f64 = scale_pt(12.0);
+const PILL_ICON_PAD_LEFT: f64 = scale_pt(6.5);
+const PILL_LABEL_GAP: f64 = scale_pt(4.0);
+const PILL_PAD_RIGHT: f64 = scale_pt(6.0);
+const LABEL_FONT_PX: f64 = scale_pt(9.5);
 
 fn rgba(c: Rgba) -> gdk::RGBA {
     gdk::RGBA::new(c.r as f32, c.g as f32, c.b as f32, c.a as f32)
@@ -284,19 +284,38 @@ fn draw_icon(snapshot: &gtk::Snapshot, tab: TabId, x: f64, y: f64, s: f64, color
             snapshot.append_fill(&star.to_path(), gsk::FillRule::Winding, &rgba_color);
         }
         TabId::Files => {
-            // Dấu nhắc lệnh `>_`.
-            let term = gsk::PathBuilder::new();
-            let (x0, y0) = px(0.16, 0.26);
-            let (x1, y1) = px(0.44, 0.50);
-            let (x2, y2) = px(0.16, 0.74);
-            term.move_to(x0 as f32, y0 as f32);
-            term.line_to(x1 as f32, y1 as f32);
-            term.line_to(x2 as f32, y2 as f32);
-            let (ux0, uy) = px(0.50, 0.74);
-            let (ux1, _) = px(0.86, 0.74);
-            term.move_to(ux0 as f32, uy as f32);
-            term.line_to(ux1 as f32, uy as f32);
-            snapshot.append_stroke(&term.to_path(), &stroke(0.12), &rgba_color);
+            // Bảng kẹp giấy (Clipboard).
+            let clip_rr = gsk::RoundedRect::from_rect(
+                grect(Rect {
+                    x: x + s * 0.33,
+                    y: y + s * 0.11,
+                    w: s * 0.34,
+                    h: s * 0.14,
+                }),
+                (s * 0.07) as f32,
+            );
+            let clip = gsk::PathBuilder::new();
+            clip.add_rounded_rect(&clip_rr);
+            snapshot.append_fill(&clip.to_path(), gsk::FillRule::Winding, &rgba_color);
+
+            let board_rr = gsk::RoundedRect::from_rect(
+                grect(Rect {
+                    x: x + s * 0.18,
+                    y: y + s * 0.18,
+                    w: s * 0.64,
+                    h: s * 0.72,
+                }),
+                (s * 0.12) as f32,
+            );
+            let board = gsk::PathBuilder::new();
+            board.add_rounded_rect(&board_rr);
+            for (y_ratio, x_end) in [(0.48, 0.67), (0.67, 0.57)] {
+                let (lx0, ly) = px(0.33, y_ratio);
+                let (lx1, _) = px(x_end, y_ratio);
+                board.move_to(lx0 as f32, ly as f32);
+                board.line_to(lx1 as f32, ly as f32);
+            }
+            snapshot.append_stroke(&board.to_path(), &stroke(0.10), &rgba_color);
         }
         #[cfg(debug_assertions)]
         TabId::Demo => {

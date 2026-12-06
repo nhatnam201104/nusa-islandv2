@@ -1,5 +1,5 @@
 use super::*;
-use crate::metrics::{TABBAR_GAP, TABBAR_HEIGHT, TABBAR_WIDTH, View};
+use crate::metrics::{SURFACE_WIDTH, TABBAR_GAP, TABBAR_HEIGHT, TABBAR_WIDTH, View};
 use crate::protocol::{DockSize, Inbound, LogLevel, Monitor, OpenReason, Outbound, RevealReason};
 use crate::shape::Outline;
 
@@ -482,15 +482,15 @@ mod content {
         assert_eq!(m.collapsed_outline_for(FeatureId::System), expected_wide);
 
         // Khi ghép thanh: OSD mở rộng viên nang, Media vẫn giữ cỡ dock.
-        let dock = DockSize { w: 220, h: 32 };
+        let dock = DockSize { w: 275, h: 32 };
         let (docked, _) = m.handle(&Inbound::Dock(Some(dock)));
         assert_eq!(
             docked.target_outline().width,
             crate::metrics::OSD_COLLAPSED_WIDTH
         );
-        assert_eq!(docked.collapsed_outline_for(FeatureId::Media).width, 220.0);
+        assert_eq!(docked.collapsed_outline_for(FeatureId::Media).width, 275.0);
 
-        // Hết hạn OSD -> co về Media 232 px (hoặc 220 px khi ghép thanh).
+        // Hết hạn OSD -> co về Media 290 px (hoặc 275 px khi ghép thanh).
         let (m, _) = m.expire_activity(1600);
         assert_eq!(m.target_outline(), Outline::collapsed());
         let (docked, _) = docked.expire_activity(1600);
@@ -500,14 +500,15 @@ mod content {
 
 #[test]
 fn click_at_expands_collapsed_and_switches_only_enabled_tabs() {
+    let center_x = SURFACE_WIDTH / 2.0;
     let tabs = TabBar::new(&[View::Music]);
     let m = Model::new().with_tabs(tabs);
-    let (same, out) = m.click_at(550.0, 16.0);
+    let (same, out) = m.click_at(center_x, 16.0);
     assert_eq!(same.mode(), Mode::Hidden);
     assert!(out.is_empty());
 
     let (m, _) = run(m, &[REVEAL]);
-    let (m, out) = m.click_at(550.0, 16.0);
+    let (m, out) = m.click_at(center_x, 16.0);
     assert_eq!(m.mode(), Mode::Expanded(View::Home));
     assert_eq!(out, vec![state(true, "home")]);
 
@@ -531,10 +532,41 @@ fn click_at_expands_collapsed_and_switches_only_enabled_tabs() {
     assert_eq!(out, vec![state(true, "music")]);
 
     // Ngoài thanh tab trong panel -> không đổi màn.
-    assert!(!m.is_clickable_at(550.0, 50.0));
-    let (same, out) = m.click_at(550.0, 50.0);
+    assert!(!m.is_clickable_at(center_x, 50.0));
+    let (same, out) = m.click_at(center_x, 50.0);
     assert_eq!(same, m);
     assert!(out.is_empty());
+}
+
+#[test]
+fn home_slots_inbound_updates_outline_and_user_change_emits_outbound() {
+    let m = Model::new().with_available_home_slots(&[
+        HomeSlot::Media,
+        HomeSlot::Mixer,
+        HomeSlot::Meters,
+    ]);
+    let (m, _) = run(m, &[OPEN]);
+    assert_eq!(m.target_outline().width, 708.0);
+
+    let (m, out) = m.handle(&Inbound::HomeSlots {
+        slots: vec![HomeSlot::Media, HomeSlot::Meters],
+    });
+    assert!(out.is_empty(), "inbound home_slots must not echo outbound");
+    assert_eq!(m.target_outline().width, 494.0);
+    assert_eq!(m.input_rects()[0].w, 494.0 + 2.0 * crate::metrics::EXPANDED_EAR);
+
+    let next = m.home_layout().remove_slot(HomeSlot::Media);
+    let (m, out) = m.set_home_layout_from_user(next);
+    assert_eq!(
+        out,
+        vec![Outbound::HomeSlots {
+            slots: vec!["meters".into()]
+        }]
+    );
+    assert_eq!(m.target_outline().width, crate::metrics::COLLAPSED.width);
+
+    let (_, out) = m.set_home_layout_from_user(next);
+    assert!(out.is_empty(), "unchanged layout sends nothing");
 }
 
 #[cfg(debug_assertions)]

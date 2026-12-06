@@ -1,6 +1,4 @@
-//! Ô `HomeSlot::Meters` (CPU & RAM) trên màn Home (`170 × 146` tại `x = 655`, Mốc 3 T6).
-//!
-//! Toạ độ tính tương đối theo gốc ô `(655, 0)`, khớp mẫu `views/home.py` của spike.
+//! Ô `HomeSlot::Meters` (CPU & RAM) trên màn Home (`213 × 183` @ 1,25×, Mốc 3 T6).
 
 use std::rc::Rc;
 
@@ -8,45 +6,46 @@ use gtk::prelude::*;
 use gtk::{gdk, gsk};
 
 use super::{CSS_ROOT, GskCanvas, grect, install_css, make_box, make_label, place, place_text, pt, rgba, rounded_rect};
+use crate::feature::HomeSlot;
 use crate::feature::system::{CPU_SAMPLES, MetersSnapshot, RAM_SAMPLES, SystemHandle};
+use crate::layout;
+use crate::metrics::{pt as scale_pt, pt_f32};
 
-const SLOT_W: i32 = 170;
-const SLOT_H: i32 = 146;
+const CARD_Y: f64 = scale_pt(27.5);
+const CARD_W: f64 = scale_pt(71.0);
+const CARD_H: f64 = scale_pt(106.0);
+const CPU_CARD_X: f64 = scale_pt(10.0);
+const RAM_CARD_X: f64 = scale_pt(89.0);
 
-const CARD_Y: f64 = 27.5;
-const CARD_W: f64 = 71.0;
-const CARD_H: f64 = 106.0;
-const CPU_CARD_X: f64 = 10.0; // 665 - 655
-const RAM_CARD_X: f64 = 89.0; // 744 - 655
+const GLYPH_SIZE: f64 = scale_pt(13.0);
+const GLYPH_DX: f64 = scale_pt(9.0);
+const GLYPH_Y: f64 = scale_pt(37.5);
+const VALUE_DX: f64 = scale_pt(22.0);
+const VALUE_CY: f64 = scale_pt(44.0);
+const VALUE_W: f64 = scale_pt(41.0);
+const VALUE_H: f64 = scale_pt(18.0);
+const DIVIDER_DX: f64 = scale_pt(8.0);
+const DIVIDER_Y: f64 = scale_pt(58.0);
+const DIVIDER_W: f64 = scale_pt(55.0);
 
-const GLYPH_SIZE: f64 = 13.0;
-const GLYPH_DX: f64 = 9.0;
-const GLYPH_Y: f64 = 37.5;
-const VALUE_DX: f64 = 22.0;
-const VALUE_CY: f64 = 44.0;
-const VALUE_W: f64 = 41.0;
-const VALUE_H: f64 = 18.0;
-const DIVIDER_DX: f64 = 8.0;
-const DIVIDER_Y: f64 = 58.0;
-const DIVIDER_W: f64 = 55.0;
+const CPU_CHART_X: f64 = scale_pt(40.0);
+const CPU_CHART_Y: f64 = scale_pt(86.0);
+const CPU_CHART_W: f64 = scale_pt(34.0);
+const CPU_CHART_H: f64 = scale_pt(34.0);
 
-const CPU_CHART_X: f64 = 40.0; // 10 + 30
-const CPU_CHART_Y: f64 = 86.0;
-const CPU_CHART_W: f64 = 34.0;
-const CPU_CHART_H: f64 = 34.0;
-
-const RAM_CHART_X: f64 = 123.0; // 89 + 34
-const RAM_CHART_Y: f64 = 72.0;
-const RAM_CHART_W: f64 = 30.0;
-const RAM_CHART_H: f64 = 52.0;
+const RAM_CHART_X: f64 = scale_pt(123.0);
+const RAM_CHART_Y: f64 = scale_pt(72.0);
+const RAM_CHART_W: f64 = scale_pt(30.0);
+const RAM_CHART_H: f64 = scale_pt(52.0);
 
 const CPU_RGB: (f32, f32, f32) = (0.24, 0.86, 0.52); // #3ddc84
 const RAM_RGB: (f32, f32, f32) = (0.95, 0.72, 0.29); // #f2b84b
 
 pub(super) fn build(handle: SystemHandle) -> gtk::Widget {
+    let size = layout::home_slot_size(HomeSlot::Meters);
     let fixed = gtk::Fixed::new();
     fixed.add_css_class(CSS_ROOT);
-    fixed.set_size_request(SLOT_W, SLOT_H);
+    fixed.set_size_request(size.width as i32, size.height as i32);
     install_css(&fixed);
 
     // Thẻ CPU
@@ -249,7 +248,7 @@ fn draw_sparkline(
     for &(px, py) in &pts[1..] {
         line.line_to(px as f32, py as f32);
     }
-    let st = gsk::Stroke::new(1.4);
+    let st = gsk::Stroke::new(pt_f32(1.4));
     st.set_line_join(gsk::LineJoin::Round);
     st.set_line_cap(gsk::LineCap::Round);
     snapshot.append_stroke(&line.to_path(), &st, &rgba(rgb.0, rgb.1, rgb.2, 1.0));
@@ -258,20 +257,20 @@ fn draw_sparkline(
 fn draw_cpu_glyph(snapshot: &gtk::Snapshot, w: f64, h: f64) {
     let c: gdk::RGBA = rgba(1.0, 1.0, 1.0, 0.8);
     let s = w.min(h);
-    let st_body = gsk::Stroke::new(1.2);
+    let st_body = gsk::Stroke::new(pt_f32(1.2));
     st_body.set_line_join(gsk::LineJoin::Round);
     st_body.set_line_cap(gsk::LineCap::Round);
 
     let body = gsk::PathBuilder::new();
-    body.add_rounded_rect(&rounded_rect(s * 0.2, s * 0.2, s * 0.6, s * 0.6, 2.0));
+    body.add_rounded_rect(&rounded_rect(s * 0.2, s * 0.2, s * 0.6, s * 0.6, scale_pt(2.0)));
     snapshot.append_stroke(&body.to_path(), &st_body, &c);
 
-    let core = rounded_rect(s * 0.38, s * 0.38, s * 0.24, s * 0.24, 1.0);
+    let core = rounded_rect(s * 0.38, s * 0.38, s * 0.24, s * 0.24, scale_pt(1.0));
     snapshot.push_rounded_clip(&core);
     snapshot.append_color(&c, &grect(s * 0.38, s * 0.38, s * 0.24, s * 0.24));
     snapshot.pop();
 
-    let st_pin = gsk::Stroke::new(1.0);
+    let st_pin = gsk::Stroke::new(pt_f32(1.0));
     st_pin.set_line_cap(gsk::LineCap::Round);
     let pins = gsk::PathBuilder::new();
     for t in [0.35, 0.5, 0.65] {
@@ -290,11 +289,11 @@ fn draw_cpu_glyph(snapshot: &gtk::Snapshot, w: f64, h: f64) {
 
 fn draw_ram_glyph(snapshot: &gtk::Snapshot, w: f64, h: f64) {
     let c = rgba(1.0, 1.0, 1.0, 0.8);
-    let st = gsk::Stroke::new(1.2);
+    let st = gsk::Stroke::new(pt_f32(1.2));
     st.set_line_join(gsk::LineJoin::Round);
     st.set_line_cap(gsk::LineCap::Round);
 
     let b = gsk::PathBuilder::new();
-    b.add_rounded_rect(&rounded_rect(1.0, h * 0.25, w - 2.0, h * 0.5, 2.5));
+    b.add_rounded_rect(&rounded_rect(1.0, h * 0.25, w - 2.0, h * 0.5, scale_pt(2.5)));
     snapshot.append_stroke(&b.to_path(), &st, &c);
 }

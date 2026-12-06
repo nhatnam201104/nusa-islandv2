@@ -78,7 +78,8 @@ fn collapsed_wide_clamps_to_valid_range_and_keeps_collapsed_profile() {
 #[test]
 fn expanded_outline_uses_view_size_and_full_glass() {
     let o = Outline::expanded(View::Home);
-    assert_eq!((o.width, o.height), (1050.0, 146.0));
+    let expected = View::Home.size();
+    assert_eq!((o.width, o.height), (expected.width, expected.height));
     assert_eq!(
         (o.ear, o.radius, o.glass),
         (EXPANDED_EAR, EXPANDED_RADIUS, 1.0)
@@ -139,12 +140,13 @@ fn collapsed_to_capsule_morphs_without_jumps() {
     let samples: Vec<f64> = (0..=20)
         .map(|i| start_x(&Outline::lerp(a, b, f64::from(i) / 20.0)))
         .collect();
-    // Góc trên đi liên tục từ tai lõm (−9) sang bo lồi (+16), không nhảy cóc.
-    assert!((samples[0] + 9.0).abs() < EPS && (samples[20] - 16.0).abs() < EPS);
+    // Góc trên đi liên tục từ tai lõm (−COLLAPSED_EAR) sang bo lồi (+16), không nhảy cóc.
+    let step = (16.0 + COLLAPSED_EAR) / 20.0;
+    assert!((samples[0] + COLLAPSED_EAR).abs() < EPS && (samples[20] - 16.0).abs() < EPS);
     assert!(
         samples
             .windows(2)
-            .all(|w| w[1] >= w[0] && w[1] - w[0] <= 25.0 / 20.0 + EPS)
+            .all(|w| w[1] >= w[0] && w[1] - w[0] <= step + EPS)
     );
 }
 
@@ -250,9 +252,19 @@ fn path_of_degenerate_outline_stays_finite() {
 
 #[test]
 fn glass_top_follows_rule() {
-    // max(35% chiều cao, cao − 85)
-    assert!((Outline::expanded(View::Home).glass_top() - 61.0).abs() < EPS);
-    assert!((Outline::expanded(View::Tray).glass_top() - 122.0 * 0.35).abs() < EPS);
+    // max(35% chiều cao, cao − GLASS_HEIGHT)
+    assert!(
+        (Outline::expanded(View::Home).glass_top()
+            - (View::Home.size().height - crate::metrics::GLASS_HEIGHT))
+            .abs()
+            < EPS
+    );
+    assert!(
+        (Outline::expanded(View::Tray).glass_top()
+            - View::Tray.size().height * crate::metrics::GLASS_MIN_TOP_RATIO)
+            .abs()
+            < EPS
+    );
 }
 
 #[test]
@@ -307,7 +319,7 @@ fn glass_rect_reports_band_rounded_to_half_pixel() {
         .is_none()
     );
     let g = glass_rect(&Outline::expanded(View::Home)).expect("glass");
-    assert_eq!((g.x, g.y, g.w, g.h, g.r), (25.0, 61.0, 1050.0, 85.0, 24.0));
+    assert_eq!((g.x, g.y, g.w, g.h, g.r), (34.0, 77.0, 1312.0, 106.5, 30.0));
     let g = glass_rect(&Outline {
         center_x: 100.3,
         ..Outline::expanded(View::Tray)

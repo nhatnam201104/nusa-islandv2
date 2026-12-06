@@ -37,12 +37,12 @@ const CSS: &str = r#"
   color: rgba(255, 255, 255, 0.86);
   -gtk-icon-shadow: none;
 }
-.nusa-media .t9  { font-size: 9px; }
-.nusa-media .t11 { font-size: 11px; }
-.nusa-media .t12 { font-size: 12px; }
-.nusa-media .t13 { font-size: 13px; }
-.nusa-media .t14 { font-size: 14px; }
-.nusa-media .t15 { font-size: 15px; }
+.nusa-media .t9  { font-size: 11.25px; }
+.nusa-media .t11 { font-size: 13.75px; }
+.nusa-media .t12 { font-size: 15px; }
+.nusa-media .t13 { font-size: 16.25px; }
+.nusa-media .t14 { font-size: 17.5px; }
+.nusa-media .t15 { font-size: 18.75px; }
 .nusa-media .w5  { font-weight: 500; }
 .nusa-media .w6  { font-weight: 600; }
 .nusa-media .w7  { font-weight: 700; }

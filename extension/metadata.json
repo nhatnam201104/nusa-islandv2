@@ -3,7 +3,7 @@
   "name": "Nusa Island",
   "description": "Notch at the top edge of the primary monitor, drawn by a local Rust process that this extension launches and pins above the top bar.",
   "shell-version": ["50"],
-  "session-modes": ["user"],
+  "session-modes": ["user", "unlock-dialog"],
   "settings-schema": "org.gnome.shell.extensions.nusa-island",
   "url": "https://github.com/nhatnam201104/nusa-islandv2"
 }

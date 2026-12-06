@@ -17,9 +17,9 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 const LIQUID_GLASS_UUID = 'liquid-glass@thinkingcoding1231.gmail.com';
 const LIQUID_GLASS_KEYS = ['top-bar-style', 'top-bar-margin-top', 'top-bar-margin-bottom', 'top-bar-attach-to-edge'];
 
-// Bề ngang viên nang khi ghép vào thanh, và khoảng hở hai bên trong chỗ giữ chỗ.
-export const DOCKED_PILL_WIDTH = 220;
-const SLOT_GAP = 8;
+// Bề ngang viên nang khi ghép vào thanh (220 pt @ 1,25× = 275 px), và khoảng hở hai bên.
+export const DOCKED_PILL_WIDTH = 275;
+const SLOT_GAP = 10;
 // Thanh lộ ra quá nửa thì chuyển sang ghép, để đổi hình dạng giữa lúc thanh đang trượt.
 const DOCK_THRESHOLD = 0.5;
 

@@ -114,9 +114,9 @@ async function expandAndRelease(run, prefix) {
 function createTestBarrier() {
     const m = P.monitor();
     const pressure = new Layout.PressureBarrier(100, 1000, Shell.ActionMode.NORMAL);
-    const x1 = m.x + Math.round((m.width - 232) / 2);
+    const x1 = m.x + Math.round((m.width - 290) / 2);
     const barrier = new Meta.Barrier({
-        backend: global.backend, x1, x2: x1 + 232, y1: m.y, y2: m.y,
+        backend: global.backend, x1, x2: x1 + 290, y1: m.y, y2: m.y,
         directions: Meta.BarrierDirection.POSITIVE_Y,
     });
     pressure.addBarrier(barrier);

@@ -6,7 +6,8 @@
 
 use crate::metrics::{
     COLLAPSED, COLLAPSED_EAR, COLLAPSED_RADIUS, EXPANDED_EAR, EXPANDED_RADIUS, GLASS_BOTTOM_ALPHA,
-    GLASS_HEIGHT, GLASS_MIN_TOP_RATIO, GLASS_RIM_ALPHA, MAX_COLLAPSED_WIDTH, SURFACE_WIDTH, View,
+    GLASS_HEIGHT, GLASS_MIN_TOP_RATIO, GLASS_RIM_ALPHA, MAX_COLLAPSED_WIDTH, PanelSize,
+    SURFACE_WIDTH, View,
 };
 use crate::motion::Lerp;
 use crate::protocol::{DockSize, GlassRect};
@@ -107,8 +108,7 @@ impl Outline {
         }
     }
 
-    pub const fn expanded(view: View) -> Self {
-        let size = view.size();
+    pub const fn expanded_size(size: PanelSize) -> Self {
         Self {
             center_x: SURFACE_WIDTH / 2.0,
             width: size.width,
@@ -118,6 +118,10 @@ impl Outline {
             radius: EXPANDED_RADIUS,
             glass: 1.0,
         }
+    }
+
+    pub const fn expanded(view: View) -> Self {
+        Self::expanded_size(view.size())
     }
 
     /// Ẩn hẳn khi nhàn rỗi (quyết định 10): thu lên mép trên rồi thôi vẽ.

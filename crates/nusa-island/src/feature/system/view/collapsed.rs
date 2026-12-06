@@ -1,6 +1,6 @@
-//! Thanh OSD thu gọn `312 × 34` cho feature `system` (Mốc 3, T5).
+//! Thanh OSD thu gọn `390 × 43` @ 1,25× cho feature `system` (Mốc 3, T5).
 //!
-//! Bố cục ngang: `[icon 16×16] [thanh mức hoặc nhãn trạng thái (hexpand)] [%]`.
+//! Bố cục ngang: `[icon 20×20] [thanh mức hoặc nhãn trạng thái (hexpand)] [%]`.
 //! Không tạo timer hay tick callback; chỉ cập nhật khi `subscribe_osd` phát tín hiệu.
 
 use std::rc::Rc;
@@ -9,11 +9,11 @@ use gtk::prelude::*;
 
 use super::{CSS_ROOT, GskCanvas, install_css, make_label, rgba, rounded_rect, grect};
 use crate::feature::system::{OsdDisplay, OsdKind, SystemHandle};
-use crate::metrics::OSD_COLLAPSED_WIDTH;
+use crate::metrics::{OSD_COLLAPSED_WIDTH, pt_i32};
 
-const OSD_ICON_SIZE: i32 = 16;
-const OSD_SPACING: i32 = 10;
-const BAR_HEIGHT: i32 = 6;
+const OSD_ICON_SIZE: i32 = pt_i32(16.0);
+const OSD_SPACING: i32 = pt_i32(10.0);
+const BAR_HEIGHT: i32 = pt_i32(6.0);
 
 pub(super) fn build(handle: SystemHandle) -> gtk::Widget {
     let root = gtk::Box::new(gtk::Orientation::Horizontal, OSD_SPACING);

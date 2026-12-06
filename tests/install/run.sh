@@ -71,6 +71,7 @@ inner() {
 
     our_key set "$schema_id" glass false
     our_key set "$schema_id" hide-delay 1500
+    our_key set "$schema_id" home-slots "['media', 'meters']"
     mkdir -p "$data_dir/clips" && echo hello >"$data_dir/clips/one.txt"
     "$ROOT/tools/install/backup.sh" "$backup" >/dev/null
     expect "backup written with mode 600" test "$(stat -c %a "$backup")" = 600
@@ -78,9 +79,10 @@ inner() {
 
     our_key set "$schema_id" glass true
     our_key reset "$schema_id" hide-delay
+    our_key reset "$schema_id" home-slots
     rm -rf "$data_dir"
     "$ROOT/tools/install/restore.sh" "$backup" >/dev/null
-    expect "restore brings settings back" test "$(our_key get "$schema_id" glass)/$(our_key get "$schema_id" hide-delay)" = "false/1500"
+    expect "restore brings settings back" test "$(our_key get "$schema_id" glass)/$(our_key get "$schema_id" hide-delay)/$(our_key get "$schema_id" home-slots)" = "false/1500/['media', 'meters']"
     expect "restore brings data back" test "$(cat "$data_dir/clips/one.txt" 2>/dev/null)" = hello
 
     local evil_dir="$HOME/evil"

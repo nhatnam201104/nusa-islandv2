@@ -16,8 +16,8 @@ import {RevealController} from './revealController.js';
 import {Visibility} from './visibility.js';
 
 const HIDETOPBAR_UUID = 'hidetopbar@mathieu.bidon.ca';
-// Bằng bề ngang notch thu gọn (COLLAPSED trong crates/nusa-island/src/metrics.rs).
-const EDGE_BARRIER_WIDTH = 232;
+// Bằng bề ngang notch thu gọn (COLLAPSED trong crates/nusa-island/src/metrics.rs, 232 pt @ 1,25×).
+const EDGE_BARRIER_WIDTH = 290;
 
 export class NotchSession {
     /**
@@ -30,11 +30,16 @@ export class NotchSession {
      */
     constructor({clientPath, config, settings = null, log}) {
         this._config = config;
+        this._settings = settings;
         this._log = log;
         this._lastGlass = null;
         this._clientState = {expanded: false, view: 'hidden'};
         this._edgeBarrier = null;
         this._isAutohidePanel = false;
+        this._lastClientHomeSlots = null;
+        this._homeSlotsChangedId = settings
+            ? settings.connect('changed::home-slots', () => this._sendHomeSlots())
+            : 0;
 
         this._layer = new NotchLayer({log});
         this._glass = new GlassLayer();
@@ -119,6 +124,10 @@ export class NotchSession {
 
     destroy() {
         this._features.destroy();
+        if (this._homeSlotsChangedId && this._settings)
+            this._settings.disconnect(this._homeSlotsChangedId);
+        this._homeSlotsChangedId = 0;
+        this._settings = null;
         Main.extensionManager.disconnect(this._extensionStateId);
         this._edgeBarrier?.destroy();
         this._edgeBarrier = null;
@@ -177,7 +186,21 @@ export class NotchSession {
             this._client.send({t: 'visible', on: false});
         this._dock.setExpanded(false);
         this._reveal.clientRestarted();
+        this._lastClientHomeSlots = null;
+        this._sendHomeSlots();
         this._features.onClientReady();
+    }
+
+    _sendHomeSlots() {
+        if (!this._settings)
+            return;
+        const slots = this._settings.get_strv('home-slots');
+        if (arraysEqual(slots, this._lastClientHomeSlots)) {
+            this._lastClientHomeSlots = null;
+            return;
+        }
+        this._lastClientHomeSlots = null;
+        this._client.send({t: 'home_slots', slots});
     }
 
     _onMessage(msg) {
@@ -205,6 +228,15 @@ export class NotchSession {
         case 'activity':
             this._reveal.activity(msg.on === true);
             break;
+        case 'home_slots':
+            if (Array.isArray(msg.slots) && msg.slots.every(s => typeof s === 'string') && this._settings) {
+                const current = this._settings.get_strv('home-slots');
+                if (!arraysEqual(current, msg.slots)) {
+                    this._lastClientHomeSlots = [...msg.slots];
+                    this._settings.set_strv('home-slots', msg.slots);
+                }
+            }
+            break;
         case 'log':
             (this._log[msg.level] ?? this._log.info)(`client: ${msg.msg}`);
             break;
@@ -225,4 +257,8 @@ function primaryMonitorInfo() {
 
 function isGlassRect(rect) {
     return Array.isArray(rect) && rect.length === 5 && rect.every(v => Number.isFinite(v) && v >= 0);
+}
+
+function arraysEqual(a, b) {
+    return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((v, i) => v === b[i]);
 }

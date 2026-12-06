@@ -82,16 +82,17 @@ export function normalizeOsdLevel(level, maxLevel = undefined) {
 }
 
 /**
- * Điều kiện chặn OSD gốc trên màn hình chính: bật tuỳ chọn và notch không bị overview/fullscreen che.
- * @param {{takeoverEnabled?: boolean, overviewVisible?: boolean, primaryInFullscreen?: boolean}} [ctx]
+ * Điều kiện chặn OSD gốc trên màn hình chính: bật tuỳ chọn, không khoá máy, và notch không bị che.
+ * @param {{takeoverEnabled?: boolean, overviewVisible?: boolean, primaryInFullscreen?: boolean, isLocked?: boolean}} [ctx]
  * @returns {boolean}
  */
 export function shouldTakeoverOsd({
     takeoverEnabled = true,
     overviewVisible = false,
     primaryInFullscreen = false,
+    isLocked = false,
 } = {}) {
-    return Boolean(takeoverEnabled) && !overviewVisible && !primaryInFullscreen;
+    return Boolean(takeoverEnabled) && !overviewVisible && !primaryInFullscreen && !isLocked;
 }
 
 /**
@@ -419,6 +420,7 @@ export function create({send = () => {}, log = null, settings = null, shell = nu
                     takeoverEnabled,
                     overviewVisible: overviewOpen || Boolean(Main?.overview?.visible),
                     primaryInFullscreen,
+                    isLocked: Boolean(Main?.sessionMode?.isLocked || Main?.screenShield?.locked),
                 });
 
                 if (canTakeover && parsed && levels?.[primaryIndex]) {
@@ -463,6 +465,7 @@ export function create({send = () => {}, log = null, settings = null, shell = nu
                     takeoverEnabled,
                     overviewVisible: overviewOpen || Boolean(Main?.overview?.visible),
                     primaryInFullscreen,
+                    isLocked: Boolean(Main?.sessionMode?.isLocked || Main?.screenShield?.locked),
                 });
 
                 if (canTakeover && parsed) {

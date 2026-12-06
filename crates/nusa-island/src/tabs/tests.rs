@@ -65,7 +65,7 @@ fn slots_fill_capsule_with_padding_and_constant_pill_width() {
     let last = slots.last().unwrap();
     assert!((last.rect.x + last.rect.w + PADDING_X - tabs.width()).abs() < 1e-6);
     assert_eq!(slots[0].rect.h, PILL_HEIGHT);
-    assert!((slots[0].rect.w - 73.0).abs() < 1e-6);
+    assert!((slots[0].rect.w - pt(73.0)).abs() < 1e-6);
     for s in &slots[1..] {
         assert_eq!(s.rect.w, TABBAR_ICON_STEP);
     }

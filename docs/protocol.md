@@ -19,6 +19,7 @@ Quyết định 11: pipe stdin/stdout, **mỗi dòng một object JSON**, có tr
 | `dock` | `w`, `h` hoặc `null` | Ghép vào thanh (viên nang) hoặc về dạng dính mép |
 | `visible` | `on: bool` | Layer bị ẩn (overview/fullscreen): Rust về `hidden` ngay, **dừng mọi animation/timer**. Hiện lại thì vẫn ẩn, chờ `reveal` |
 | `reveal` | `on: bool`, `reason: "edge"\|"panel"\|"key"\|"activity"` | Extension quyết định hiện/ẩn dạng thu gọn theo quyết định 10 (rào áp lực, chuột rời 1 s). Rust chỉ vẽ, không tự đoán hover |
+| `home_slots` | `slots: string[]` | Đồng bộ danh sách & thứ tự các ô trên màn `Home` từ GSettings `home-slots` (`media`, `timer`, `mixer`, `meters`, `week`) |
 
 ### Rust → extension (stdout)
 
@@ -29,6 +30,7 @@ Quyết định 11: pipe stdin/stdout, **mỗi dòng một object JSON**, có tr
 | `activity` | `on: bool` | Có/không có activity cần hiện dạng thu gọn (nền chung T3–T4: mới nhất thắng) |
 | `hover` | `on: bool` | Con trỏ vào/rời vùng nhận click của notch. Chỉ gửi khi đổi; về `hidden` thì tự gửi `false`. Extension dùng để đếm giờ ẩn (quyết định 10d) |
 | `glass` | `rect: [x,y,w,h,r]` hoặc `null` | Chỉ gửi khi panel **đã đứng yên** (S12) |
+| `home_slots` | `slots: string[]` | Lưu lại cấu hình các ô trên màn `Home` sau khi người dùng kéo-thả đổi chỗ hoặc ẩn/khôi phục widget |
 | `log` | `level`, `msg` | Log về journal của shell (stderr vẫn có) |
 
 ## media (Mốc 2)

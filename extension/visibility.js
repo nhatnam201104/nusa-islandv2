@@ -1,6 +1,6 @@
-// Layer notch chỉ hiện khi không có overview (quyết định 7) và màn hình chính không fullscreen.
-// Khoá máy không cần theo dõi: metadata chỉ khai báo session-mode `user`, nên gnome-shell tắt cả
-// extension khi khoá.
+// Layer notch chỉ hiện khi không có overview (quyết định 7), màn hình chính không fullscreen,
+// và không khoá máy. Từ Mốc 5 (`session-modes` có `unlock-dialog`), extension vẫn sống khi khoá
+// máy nên phải ẩn layer GTK4 (không lộ Home/Clipboard đè lên screenShieldGroup) và gửi `visible: false`.
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
@@ -18,6 +18,9 @@ export class Visibility {
         // layoutManager nối 'in-fullscreen-changed' từ lúc khởi động nên đã cập nhật inFullscreen trước.
         this._connect(global.display, 'in-fullscreen-changed', () => this._sync());
         this._connect(Main.layoutManager, 'monitors-changed', () => this._sync());
+        this._connect(Main.sessionMode, 'updated', () => this._sync());
+        if (Main.screenShield)
+            this._connect(Main.screenShield, 'active-changed', () => this._sync());
     }
 
     get visible() {
@@ -35,7 +38,10 @@ export class Visibility {
     }
 
     _compute() {
-        return !this._isOverviewOpen && !Main.layoutManager.primaryMonitor?.inFullscreen;
+        return !this._isOverviewOpen &&
+            !Main.layoutManager.primaryMonitor?.inFullscreen &&
+            !Main.sessionMode?.isLocked &&
+            !Main.screenShield?.locked;
     }
 
     _sync() {

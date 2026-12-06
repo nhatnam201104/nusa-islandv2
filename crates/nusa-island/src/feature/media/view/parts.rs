@@ -200,6 +200,7 @@ mod art_imp {
     #[derive(Default)]
     pub struct ArtWidget {
         pub(super) radius_ratio: Cell<f64>,
+        pub(super) natural_size: Cell<i32>,
         pub(super) current_path: RefCell<Option<String>>,
         pub(super) texture: RefCell<Option<gdk::Texture>>,
     }
@@ -214,6 +215,14 @@ mod art_imp {
     impl ObjectImpl for ArtWidget {}
 
     impl WidgetImpl for ArtWidget {
+        fn measure(
+            &self,
+            _orientation: gtk::Orientation,
+            _for_size: i32,
+        ) -> (i32, i32, i32, i32) {
+            (0, self.natural_size.get(), -1, -1)
+        }
+
         fn snapshot(&self, snapshot: &gtk::Snapshot) {
             let w = self.obj().width() as f32;
             let h = self.obj().height() as f32;
@@ -249,7 +258,7 @@ impl ArtWidget {
     pub(super) fn new(size: i32, radius_ratio: f64) -> Self {
         let obj: Self = glib::Object::new();
         obj.imp().radius_ratio.set(radius_ratio);
-        obj.set_size_request(size, size);
+        obj.imp().natural_size.set(size);
         obj
     }
 

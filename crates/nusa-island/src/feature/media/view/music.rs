@@ -1,6 +1,6 @@
-//! Màn nhạc đầy đủ `View::Music` (`365 × 193`, Mốc 2, T8).
+//! Màn nhạc đầy đủ `View::Music` (`456 × 241` @ 1,25×, Mốc 2, T8).
 //!
-//! Toạ độ khớp tuyệt đối `spikes/notch-window/extension/nook/views/music.py::_full_player`,
+//! Toạ độ quy đổi theo tỷ lệ `PT_SCALE = 1,25` từ `spikes/notch-window/extension/nook/views/music.py::_full_player`,
 //! bỏ huy hiệu "HQ", nút lời bài hát và nút loa ngoài phạm vi (§2).
 
 use std::cell::{Cell, RefCell};
@@ -20,15 +20,15 @@ use super::parts::{
     place, place_center, place_text,
 };
 use super::{CSS_ROOT, attach_scroll_controller, ensure_css};
-use crate::metrics::View;
+use crate::metrics::{View, pt, pt_f32, pt_i32, pt_px};
 
-const ART_SIZE: i32 = 54;
+const ART_SIZE: i32 = pt_i32(54.0);
 const ART_RADIUS_RATIO: f64 = 0.13;
-const PROGRESS_W: f64 = 267.0;
-const PROGRESS_BAR_H: f32 = 6.0;
-const PROGRESS_HIT_H: i32 = 14;
-const CONTROLS_Y: f64 = 153.0;
-const TIMELINE_Y: f64 = 114.5;
+const PROGRESS_W: f64 = pt_px(267.0);
+const PROGRESS_BAR_H: f32 = pt_f32(6.0);
+const PROGRESS_HIT_H: i32 = pt_i32(14.0);
+const CONTROLS_Y: f64 = pt(153.0);
+const TIMELINE_Y: f64 = pt(114.5);
 const TICK_INTERVAL_MS: u64 = 1000;
 
 struct SeekState {
@@ -129,7 +129,7 @@ pub(super) fn should_run_music_timer(snap: &PlayerSnapshot, lifecycle: MediaLife
         && snap.status == PlaybackStatus::Playing
 }
 
-/// Dựng widget màn `View::Music` (`365 × 193`).
+/// Dựng widget màn `View::Music` (`456 × 241`).
 pub(in crate::feature::media) fn build(media: &Media) -> gtk::Widget {
     let size = View::Music.size();
     let fixed = gtk::Fixed::new();
@@ -138,68 +138,104 @@ pub(in crate::feature::media) fn build(media: &Media) -> gtk::Widget {
     ensure_css(&fixed);
 
     let art = ArtWidget::new(ART_SIZE, ART_RADIUS_RATIO);
-    place(&fixed, &art, 10.0, 42.0, None, None);
+    place(
+        &fixed,
+        &art,
+        pt(10.0),
+        pt(42.0),
+        Some(f64::from(ART_SIZE)),
+        Some(f64::from(ART_SIZE)),
+    );
 
     let title = make_label("", &["t15", "w7"], 0.0, true);
-    place_text(&fixed, &title, 75.0, 61.0, 270.0, 20.0);
+    place_text(&fixed, &title, pt(75.0), pt(61.0), pt(270.0), pt(20.0));
 
     let artist = make_label("", &["t14", "w5", "dim"], 0.0, true);
-    place_text(&fixed, &artist, 75.0, 81.0, 270.0, 20.0);
+    place_text(&fixed, &artist, pt(75.0), pt(81.0), pt(270.0), pt(20.0));
 
     let elapsed = make_label("", &["t11", "w5", "dim"], 0.0, false);
-    place_text(&fixed, &elapsed, 10.0, TIMELINE_Y, 34.0, 14.0);
+    place_text(&fixed, &elapsed, pt(10.0), TIMELINE_Y, pt(34.0), pt(14.0));
 
     let progress = ProgressWidget::new(PROGRESS_W as i32, PROGRESS_HIT_H, PROGRESS_BAR_H);
     place(
         &fixed,
         &progress,
-        48.0,
+        pt(48.0),
         TIMELINE_Y - f64::from(PROGRESS_HIT_H) / 2.0,
         None,
         None,
     );
 
     let remaining = make_label("", &["t11", "w5", "dim"], 1.0, false);
-    place_text(&fixed, &remaining, 321.0, TIMELINE_Y, 33.0, 14.0);
+    place_text(&fixed, &remaining, pt(321.0), TIMELINE_Y, pt(33.0), pt(14.0));
 
-    // Shuffle (cx=87, cy=153, icon 18, box 30×30).
+    // Shuffle (cx=108.75, cy=191.25, icon 23, box 37.5×37.5).
     let shuffle_btn = {
         let media = media.clone();
-        IconActionButton::new("media-playlist-shuffle-symbolic", 18, move || {
+        IconActionButton::new("media-playlist-shuffle-symbolic", pt_i32(18.0), move || {
             let snap = media.snapshot();
             if snap.has_player && snap.can.shuffle {
                 media.send_command(ControlAction::Shuffle { on: !snap.shuffle });
             }
         })
     };
-    place_center(&fixed, shuffle_btn.widget(), 87.0, CONTROLS_Y, 30.0, 30.0);
+    place_center(
+        &fixed,
+        shuffle_btn.widget(),
+        pt(87.0),
+        CONTROLS_Y,
+        pt(30.0),
+        pt(30.0),
+    );
 
-    // Prev (cx=135, cy=153, icon 26, box 36×32).
+    // Prev / PlayPause / Next: icon 33, box 45×40.
+    let main_icon_px = pt_i32(26.0);
     let prev_btn = {
         let media = media.clone();
-        IconActionButton::new("media-seek-backward-symbolic", 26, move || {
+        IconActionButton::new("media-seek-backward-symbolic", main_icon_px, move || {
             media.send_command(ControlAction::Prev);
         })
     };
-    place_center(&fixed, prev_btn.widget(), 135.0, CONTROLS_Y, 36.0, 32.0);
+    place_center(
+        &fixed,
+        prev_btn.widget(),
+        pt(135.0),
+        CONTROLS_Y,
+        pt(36.0),
+        pt(32.0),
+    );
 
-    // Play/Pause (cx=208, cy=153, icon 26, box 36×32).
+    // Play/Pause.
     let play_btn = {
         let media = media.clone();
-        IconActionButton::new("media-playback-start-symbolic", 26, move || {
+        IconActionButton::new("media-playback-start-symbolic", main_icon_px, move || {
             media.send_command(ControlAction::PlayPause);
         })
     };
-    place_center(&fixed, play_btn.widget(), 208.0, CONTROLS_Y, 36.0, 32.0);
+    place_center(
+        &fixed,
+        play_btn.widget(),
+        pt(208.0),
+        CONTROLS_Y,
+        pt(36.0),
+        pt(32.0),
+    );
 
-    // Next (cx=281, cy=153, icon 26, box 36×32).
+    // Next.
     let next_btn = {
         let media = media.clone();
-        IconActionButton::new("media-seek-forward-symbolic", 26, move || {
+        IconActionButton::new("media-seek-forward-symbolic", main_icon_px, move || {
             media.send_command(ControlAction::Next);
         })
     };
-    place_center(&fixed, next_btn.widget(), 281.0, CONTROLS_Y, 36.0, 32.0);
+    place_center(
+        &fixed,
+        next_btn.widget(),
+        pt(281.0),
+        CONTROLS_Y,
+        pt(36.0),
+        pt(32.0),
+    );
 
     // Kéo hoặc bấm thanh tiến độ để tua khi `can.seek && length_ms.is_some()`.
     let seek_state = Rc::new(RefCell::new(SeekState {

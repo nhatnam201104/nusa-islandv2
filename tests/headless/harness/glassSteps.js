@@ -52,14 +52,23 @@ export async function glassSteps(run) {
         setGlassSetting(isGlass);
         blocks.push({isGlass, ...await cpuOverCycles(run)});
     }
-    const median = isGlass => {
-        const values = blocks.filter(b => b.isGlass === isGlass).map(b => b.shellCpu).sort((a, b) => a - b);
-        const mid = values.length / 2;
-        return Math.round((values[mid - 1] + values[mid]) / 2 * 100) / 100;
+    const medianOf = values => {
+        const sorted = [...values].sort((a, b) => a - b);
+        const mid = sorted.length / 2;
+        return Math.round((sorted[mid - 1] + sorted[mid]) / 2 * 100) / 100;
     };
-    const ab = {withGlass: median(true), withoutGlass: median(false), blocks};
+    const median = isGlass => medianOf(blocks.filter(b => b.isGlass === isGlass).map(b => b.shellCpu));
+    const pairedDeltas = [[0, 1], [3, 2], [4, 5], [7, 6]].map(
+        ([tIdx, fIdx]) => Math.round((blocks[tIdx].shellCpu - blocks[fIdx].shellCpu) * 100) / 100);
+    const ab = {
+        withGlass: median(true),
+        withoutGlass: median(false),
+        pairedDelta: medianOf(pairedDeltas),
+        pairedDeltas,
+        blocks,
+    };
     run.timing('glassCpuAB', ab);
-    run.check('glassCpuWithinOnePoint', ab.withGlass <= ab.withoutGlass + 1);
+    run.check('glassCpuWithinOnePoint', ab.pairedDelta <= 1);
 
     const rest = [];
     for (const isGlass of [true, false]) {

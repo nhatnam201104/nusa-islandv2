@@ -4,6 +4,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::{Inbound, ProtocolError, semantic};
+use crate::feature::HomeSlot;
 
 // ---------- Extension → Rust ----------
 
@@ -69,6 +70,9 @@ enum WireInbound {
         on: bool,
         reason: RevealReason,
     },
+    HomeSlots {
+        slots: Vec<String>,
+    },
 }
 
 impl TryFrom<WireInbound> for Inbound {
@@ -86,8 +90,23 @@ impl TryFrom<WireInbound> for Inbound {
             WireInbound::Dock { w, h } => Inbound::Dock(validate_dock(w, h)?),
             WireInbound::Visible { on } => Inbound::Visible { on },
             WireInbound::Reveal { on, reason } => Inbound::Reveal { on, reason },
+            WireInbound::HomeSlots { slots } => Inbound::HomeSlots {
+                slots: parse_home_slots(&slots),
+            },
         })
     }
+}
+
+fn parse_home_slots(names: &[String]) -> Vec<HomeSlot> {
+    let mut out = Vec::new();
+    for name in names {
+        if let Some(slot) = HomeSlot::from_name(name)
+            && !out.contains(&slot)
+        {
+            out.push(slot);
+        }
+    }
+    out
 }
 
 fn validate_monitor(m: Monitor) -> Result<Monitor, ProtocolError> {
@@ -179,6 +198,10 @@ pub enum Outbound {
     /// Chỉ gửi khi panel đã đứng yên (ràng buộc S12). `None` ghi ra `null`.
     Glass {
         rect: Option<GlassRect>,
+    },
+    /// Cập nhật thứ tự / danh sách ô trên màn `Home` do người dùng kéo-thả hoặc ẩn/khôi phục.
+    HomeSlots {
+        slots: Vec<String>,
     },
     Log {
         level: LogLevel,

@@ -93,6 +93,7 @@ impl NotchWindow {
             layer,
             dock: model.dock(),
             active_view: model.last_view(),
+            home_width: model.home_layout().panel_size().width,
         });
         if !model.is_visible() {
             self.stage.finish();

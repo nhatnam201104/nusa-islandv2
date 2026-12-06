@@ -32,6 +32,11 @@
       <summary>Blur behind the bottom glass band of the expanded notch</summary>
       <description>Off keeps the gradient drawn by the notch but skips the blur in the shell.</description>
     </key>
+    <key name="home-slots" type="as">
+      <default>['media', 'timer', 'mixer', 'meters', 'week']</default>
+      <summary>Ordered widgets shown on the Home tab</summary>
+      <description>List and order of widget slots (media, timer, mixer, meters, week) kept on the Home view.</description>
+    </key>
 
     <!-- ====================================================================== -->
     <!-- Khoá GSettings của các feature (nền chung Ghi chú T8).                 -->
@@ -59,6 +64,17 @@
     <!-- ====================================================================== -->
 
     <!-- feature: clipboard (Mốc 4) — bắt đầu -->
+    <key name="clipboard-enabled" type="b">
+      <default>true</default>
+      <summary>Track clipboard history</summary>
+      <description>Record copied UTF-8 text into the local clipboard history while the session is unlocked.</description>
+    </key>
+    <key name="clipboard-max-items" type="i">
+      <range min="10" max="1000"/>
+      <default>200</default>
+      <summary>Maximum unpinned clipboard items</summary>
+      <description>Maximum number of unpinned clipboard history items kept in SQLite storage.</description>
+    </key>
     <!-- feature: clipboard (Mốc 4) — kết thúc -->
 
     <!-- ====================================================================== -->
@@ -66,6 +82,16 @@
     <!-- ====================================================================== -->
 
     <!-- feature: lockscreen (Mốc 5) — bắt đầu -->
+    <key name="lockscreen-enabled" type="b">
+      <default>true</default>
+      <summary>Show media pill on the lock screen</summary>
+      <description>Display an expandable St media widget on the lock screen while media is active.</description>
+    </key>
+    <key name="lockscreen-controls" type="b">
+      <default>true</default>
+      <summary>Enable media playback controls on the lock screen</summary>
+      <description>Allow toggling playback, skipping tracks, and seeking from the expanded lock screen media card.</description>
+    </key>
     <!-- feature: lockscreen (Mốc 5) — kết thúc -->
   </schema>
 </schemalist>

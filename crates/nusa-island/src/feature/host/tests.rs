@@ -479,6 +479,21 @@ fn build_home_slot_and_set_home_active_reach_each_slot_owner() {
             "set_active(HomeSlot(Meters),true)"
         ]
     );
+    assert_eq!(
+        host.owned_home_slots(),
+        vec![HomeSlot::Media, HomeSlot::Mixer, HomeSlot::Meters]
+    );
+    // Ẩn ô Meters khi Home vẫn mở: chỉ Meters nhận set_active(false), các ô khác không gọi lặp.
+    host.sync_home_active(true, &[HomeSlot::Media, HomeSlot::Mixer]);
+    assert_eq!(media.calls().len(), 2);
+    assert_eq!(
+        system.calls(),
+        [
+            "set_active(HomeSlot(Mixer),true)",
+            "set_active(HomeSlot(Meters),true)",
+            "set_active(HomeSlot(Meters),false)",
+        ]
+    );
 }
 
 #[test]

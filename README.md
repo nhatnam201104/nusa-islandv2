@@ -38,4 +38,4 @@ make restore BACKUP=~/nusa-island-backup-….tar.gz
 make test        # cargo + unit JS + headless (hai phút) + cài đặt trong sandbox
 ```
 
-Không cần sudo. File được cài: `~/.local/share/gnome-shell/extensions/nusa-island@nhatnam201104.github.io/` và `~/.local/libexec/nusa-island/nusa-island`. Cài đặt nằm ở dconf `/org/gnome/shell/extensions/nusa-island/` (`pressure-threshold`, `hide-delay`, `reveal-cooldown`, `glass`, …).
+Không cần sudo. File được cài: `~/.local/share/gnome-shell/extensions/nusa-island@nhatnam201104.github.io/` và `~/.local/libexec/nusa-island/nusa-island`. Cài đặt nằm ở dconf `/org/gnome/shell/extensions/nusa-island/` (`pressure-threshold`, `hide-delay`, `reveal-cooldown`, `glass`, `home-slots`, …).

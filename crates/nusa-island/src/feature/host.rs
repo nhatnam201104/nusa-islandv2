@@ -32,6 +32,7 @@ pub struct Host {
     is_started: Cell<bool>,
     view_owners: HashMap<View, FeatureId>,
     slot_owners: HashMap<HomeSlot, FeatureId>,
+    home_slot_active: Cell<[bool; HomeSlot::COUNT]>,
 }
 
 struct Slot {
@@ -51,6 +52,7 @@ impl Host {
             is_started: Cell::new(false),
             view_owners: HashMap::new(),
             slot_owners: HashMap::new(),
+            home_slot_active: Cell::new([false; HomeSlot::COUNT]),
         };
         for feature in features {
             host.register(feature);
@@ -133,11 +135,33 @@ impl Host {
 
     /// Màn home vừa hiện/ẩn: báo mọi feature đang giữ một ô trên home.
     pub fn set_home_active(&self, on: bool) {
+        self.sync_home_active(on, &HomeSlot::ALL);
+    }
+
+    /// Đồng bộ trạng thái `set_active(HomeSlot(..))` theo danh sách ô thật sự đang hiện trên màn
+    /// `Home`, chỉ gọi feature khi trạng thái active của ô đó đổi (ẩn ô đi sẽ tắt timer ngay).
+    pub fn sync_home_active(&self, is_home_shown: bool, active_slots: &[HomeSlot]) {
+        let mut current = self.home_slot_active.get();
         for slot in HomeSlot::ALL {
+            let desired = is_home_shown && active_slots.contains(&slot);
+            let idx = slot.index();
+            if current[idx] == desired {
+                continue;
+            }
+            current[idx] = desired;
+            self.home_slot_active.set(current);
             if let Some(owner) = self.owner_of_slot(slot) {
-                self.set_active(owner, ViewTarget::HomeSlot(slot), on);
+                self.set_active(owner, ViewTarget::HomeSlot(slot), desired);
             }
         }
+    }
+
+    /// Danh sách các ô `Home` đã có feature làm chủ, giữ thứ tự chuẩn [`HomeSlot::ALL`].
+    pub fn owned_home_slots(&self) -> Vec<HomeSlot> {
+        HomeSlot::ALL
+            .into_iter()
+            .filter(|&slot| self.slot_owners.contains_key(&slot))
+            .collect()
     }
 
     pub fn owner_of_view(&self, view: View) -> Option<FeatureId> {

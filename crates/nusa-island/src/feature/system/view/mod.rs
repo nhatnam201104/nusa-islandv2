@@ -29,9 +29,9 @@ const CSS: &str = r#"
 }
 .nusa-system image { color: rgba(255,255,255,0.86); -gtk-icon-shadow: none; }
 
-.nusa-system .t11 { font-size: 11px; }
-.nusa-system .t12 { font-size: 12px; }
-.nusa-system .t15 { font-size: 15px; }
+.nusa-system .t11 { font-size: 13.75px; }
+.nusa-system .t12 { font-size: 15px; }
+.nusa-system .t15 { font-size: 18.75px; }
 .nusa-system .w5 { font-weight: 500; }
 .nusa-system .w6 { font-weight: 600; }
 .nusa-system .w7 { font-weight: 700; }
@@ -41,8 +41,8 @@ const CSS: &str = r#"
 .nusa-system .green { color: #3ddc84; }
 .nusa-system .amber { color: #f2b84b; }
 
-.nusa-system .osd-bar { padding-left: 12px; padding-right: 12px; }
-.nusa-system .meter { background: rgba(255,255,255,0.055); border-radius: 14px; }
+.nusa-system .osd-bar { padding-left: 15px; padding-right: 15px; }
+.nusa-system .meter { background: rgba(255,255,255,0.055); border-radius: 17.5px; }
 .nusa-system .divider { background: rgba(255,255,255,0.10); }
 .nusa-system .mixer { background: rgba(255,255,255,0.07); border-radius: 999px; }
 .nusa-system .mixer-fill { background: rgba(255,255,255,0.13); border-radius: 999px; }

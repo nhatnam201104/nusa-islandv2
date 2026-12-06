@@ -176,9 +176,9 @@ impl Feature for Media {
 ```
 
 Các hook giao diện và cổng sẵn có trong [`crates/nusa-island/src/feature/mod.rs`](../crates/nusa-island/src/feature/mod.rs):
-- `contributions()` khai báo `views` (màn riêng → tab tương ứng trên thanh tab tự sáng lên), `home_slots` (ô trên màn home 5 ô), `collapsed: true` (có nội dung dạng thu gọn khi giữ activity).
+- `contributions()` khai báo `views` (màn riêng → tab tương ứng trên thanh tab tự sáng lên), `home_slots` (ô trên màn home co giãn động), `collapsed: true` (có nội dung dạng thu gọn khi giữ activity).
 - `build_view(view)` dựng widget cỡ `view.size()` (gọi lười một lần ở lần đầu mở màn).
-- `build_home_slot(slot)` dựng widget cỡ `layout::home_slot_rect(slot)` (gọi một lần khi màn home dựng).
+- `build_home_slot(slot)` dựng widget cỡ `layout::home_slot_size(slot)` (gọi một lần khi màn home dựng; chừa dải đầu `y < pt(32.0)` = `40 px` thông thoáng để lõi gắn thanh nắm kéo-thả).
 - `build_collapsed()` trả `CollapsedParts { left, right }` đặt vào hai vùng vuông đầu/cuối dạng thu gọn.
 - `collapsed_width()` (tuỳ chọn, mặc định `None`) mở rộng bề rộng dạng thu gọn khi feature giữ activity (vd. `Some(metrics::OSD_COLLAPSED_WIDTH)` cho OSD Mốc 3, tự kẹp trong `[COLLAPSED.width, MAX_COLLAPSED_WIDTH]`).
 - `build_collapsed_bar()` (tuỳ chọn, mặc định `None`) trả một widget phủ toàn thân dạng thu gọn thay cho hai vùng vuông của `build_collapsed()` (dùng cho thanh mức / nhãn OSD).
@@ -237,12 +237,13 @@ glib-compile-schemas --strict --dry-run extension/schemas
 
 ## 4. Luật bắt buộc cho mọi feature
 
-1. **Thuần trước, GTK/D-Bus sau:** state bất biến trong `state.rs`, không sửa tại chỗ, coverage ≥ 80%.
-2. **Không thêm thread hay runtime async thứ hai (Q2):** chạy trên GLib main loop bằng `gio`.
-3. **Không timer khi không cần:** chỉ chạy timer/lấy mẫu khi `set_active(..., true)` và `set_visible(true)`. Không có dữ liệu chạy thì 0 timer, 0 khung vẽ lại.
-4. **Không import feature khác:** cần chia sẻ dữ liệu giữa hai feature (vd. Mốc 5 cần media) thì đi qua tin giao thức.
-5. **Không lộ dữ liệu cá nhân ra log:** tên bài hát, nội dung clipboard… chỉ log ở mức `debug` (không `info`/`warn`/`error`).
-6. **Dọn sạch trong `destroy()`:** mọi signal, timer, actor phía extension phải gỡ hết để qua vòng bật/tắt 20 lần của headless với `0` `CRITICAL` / `JS ERROR` / `JS WARNING`.
+1. **Quy đổi kích thước 1,25× (Quyết định 8):** Mọi số đo toạ độ, khoảng cách, cỡ icon và kích thước widget lấy từ spike hoặc video (`pt Mac`) **phải** quy đổi qua `crate::metrics::{pt, pt_px, pt_f32, pt_i32}` (`PT_SCALE = 1.25`), cỡ chữ CSS nhân `1,25×`, và cỡ ô `Home` lấy từ `crate::layout::home_slot_size(slot)`. Ô `Home` không đặt điều khiển bấm/kéo đè lên dải nắm kéo ở mép trên (`y < pt(30.0)`).
+2. **Thuần trước, GTK/D-Bus sau:** state bất biến trong `state.rs`, không sửa tại chỗ, coverage ≥ 80%.
+3. **Không thêm thread hay runtime async thứ hai (Q2):** chạy trên GLib main loop bằng `gio`.
+4. **Không timer khi không cần:** chỉ chạy timer/lấy mẫu khi `set_active(..., true)` và `set_visible(true)`. Không có dữ liệu chạy thì 0 timer, 0 khung vẽ lại.
+5. **Không import feature khác:** cần chia sẻ dữ liệu giữa hai feature (vd. Mốc 5 cần media) thì đi qua tin giao thức.
+6. **Không lộ dữ liệu cá nhân ra log:** tên bài hát, nội dung clipboard… chỉ log ở mức `debug` (không `info`/`warn`/`error`).
+7. **Dọn sạch trong `destroy()`:** mọi signal, timer, actor phía extension phải gỡ hết để qua vòng bật/tắt 20 lần của headless với `0` `CRITICAL` / `JS ERROR` / `JS WARNING`.
 
 ---
 

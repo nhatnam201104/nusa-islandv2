@@ -11,10 +11,10 @@ const LAYER_NAME = 'nusaNotchLayer';
 const SLOT_NAME = 'nusaNotchSlot';
 const WINDOW_TITLE = 'nusa-island-notch';
 
-// Toạ độ trong surface 1100×420 của client (crates/nusa-island/src/metrics.rs).
-export const PILL = {dx: 550, dy: 16}; // giữa notch thu gọn 232×34 và viên nang ghép 220×h
-export const BODY = {dx: 550, dy: 100}; // trong panel home 1050×146, ngoài dạng thu gọn
-export const OUTSIDE = {dx: 40, dy: 300}; // trong suốt ở mọi trạng thái
+// Toạ độ trong surface 1380×528 của client (crates/nusa-island/src/metrics.rs, tỷ lệ 1,25×).
+export const PILL = {dx: 690, dy: 16}; // giữa notch thu gọn 290×43 và viên nang ghép 275×h
+export const BODY = {dx: 690, dy: 125}; // trong thân panel mở rộng (Home 183, Music 241), ngoài dạng thu gọn
+export const OUTSIDE = {dx: 40, dy: 380}; // trong suốt ở mọi trạng thái
 
 export function session() {
     return Main.extensionManager.lookup(PRODUCT)?.stateObj?.session ?? null;
