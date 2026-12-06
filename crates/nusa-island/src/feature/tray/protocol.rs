@@ -275,6 +275,7 @@ mod tests {
         let tray_section = doc
             .split("## tray (Mốc 6b)")
             .nth(1)
+            .and_then(|rest| rest.split("\n---").next())
             .expect("docs/protocol.md phải có mục tray");
 
         let mut json_lines = Vec::new();

@@ -74,6 +74,9 @@ enum WireInbound {
     HomeSlots {
         slots: Vec<String>,
     },
+    StepTab {
+        dir: crate::tabs::TabStep,
+    },
 }
 
 impl TryFrom<WireInbound> for Inbound {
@@ -94,6 +97,7 @@ impl TryFrom<WireInbound> for Inbound {
             WireInbound::HomeSlots { slots } => Inbound::HomeSlots {
                 slots: parse_home_slots(&slots),
             },
+            WireInbound::StepTab { dir } => Inbound::StepTab { dir },
         })
     }
 }

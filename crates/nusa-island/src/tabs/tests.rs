@@ -6,7 +6,7 @@ use crate::shape::Outline;
 fn fixed_tabs_follow_decision_q4_order() {
     let tabs = TabBar::empty();
     let slots = tabs.slots(View::Home);
-    assert_eq!(slots.len(), 7);
+    assert_eq!(slots.len(), 8);
     assert_eq!(
         slots.iter().map(|s| s.view).collect::<Vec<_>>(),
         [
@@ -17,6 +17,7 @@ fn fixed_tabs_follow_decision_q4_order() {
             View::Prompter,
             View::Ai,
             View::Files,
+            View::Notifications,
         ]
     );
     assert_eq!(tabs.width(), TABBAR_WIDTH);
@@ -50,6 +51,7 @@ fn subviews_map_to_their_root_tab() {
     assert_eq!(tab_for_view(View::PrompterVoice), TabId::Prompter);
     assert_eq!(tab_for_view(View::Ai), TabId::Ai);
     assert_eq!(tab_for_view(View::Files), TabId::Files);
+    assert_eq!(tab_for_view(View::Notifications), TabId::Notifications);
 
     let tabs = TabBar::new(&[View::Music]);
     let slots = tabs.slots(View::MusicOutput);
@@ -65,7 +67,7 @@ fn slots_fill_capsule_with_padding_and_constant_pill_width() {
     let last = slots.last().unwrap();
     assert!((last.rect.x + last.rect.w + PADDING_X - tabs.width()).abs() < 1e-6);
     assert_eq!(slots[0].rect.h, PILL_HEIGHT);
-    assert!((slots[0].rect.w - pt(73.0)).abs() < 1e-6);
+    assert!((slots[0].rect.w - pt(80.5)).abs() < 1e-6);
     for s in &slots[1..] {
         assert_eq!(s.rect.w, TABBAR_ICON_STEP);
     }
@@ -106,13 +108,13 @@ fn hit_test_accepts_enabled_tabs_and_ignores_dimmed_or_outside() {
 fn demo_tab_extends_width_only_when_owned() {
     let without = TabBar::new(&[]);
     assert!(!without.has_demo());
-    assert_eq!(without.len(), 7);
+    assert_eq!(without.len(), 8);
     assert_eq!(without.width(), TABBAR_WIDTH);
     assert!(!without.is_enabled(TabId::Demo));
 
     let with = TabBar::new(&[View::Demo]);
     assert!(with.has_demo());
-    assert_eq!(with.len(), 8);
+    assert_eq!(with.len(), 9);
     assert_eq!(with.width(), TABBAR_WIDTH + TABBAR_ICON_STEP);
     assert!(with.is_enabled(TabId::Demo));
 
@@ -130,4 +132,28 @@ fn demo_tab_extends_width_only_when_owned() {
         ),
         Some(View::Demo)
     );
+}
+
+#[test]
+fn step_navigates_enabled_tabs_with_wrap_and_skips_dimmed() {
+    // Chỉ có Home bật -> lùi hay tiến đều giữ Home.
+    let single = TabBar::new(&[]);
+    assert_eq!(single.step(View::Home, TabStep::Next), View::Home);
+    assert_eq!(single.step(View::Home, TabStep::Prev), View::Home);
+
+    // Prompter và Ai đang mờ -> bước qua thẳng giữa Tray <-> Files, và xoay vòng cuối <-> đầu.
+    let tabs = TabBar::new(&[
+        View::Music,
+        View::Calendar,
+        View::Tray,
+        View::Files,
+        View::Notifications,
+    ]);
+    assert_eq!(tabs.step(View::Tray, TabStep::Next), View::Files);
+    assert_eq!(tabs.step(View::Files, TabStep::Prev), View::Tray);
+    assert_eq!(tabs.step(View::Notifications, TabStep::Next), View::Home);
+    assert_eq!(tabs.step(View::Home, TabStep::Prev), View::Notifications);
+    // Màn con (MusicOutput) bước theo tab gốc Music.
+    assert_eq!(tabs.step(View::MusicOutput, TabStep::Next), View::Calendar);
+    assert_eq!(tabs.step(View::MusicOutput, TabStep::Prev), View::Home);
 }

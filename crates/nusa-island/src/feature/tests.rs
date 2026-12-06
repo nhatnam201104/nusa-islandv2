@@ -12,6 +12,7 @@ fn registry_has_every_feature_once_in_decision_2_order() {
             FeatureId::Clipboard,
             FeatureId::Calendar,
             FeatureId::Tray,
+            FeatureId::Notifications,
         ]
     );
 }
@@ -47,6 +48,7 @@ fn id_names_match_message_prefixes() {
     assert_eq!(FeatureId::Clipboard.as_str(), "clipboard");
     assert_eq!(FeatureId::Calendar.as_str(), "calendar");
     assert_eq!(FeatureId::Tray.as_str(), "tray");
+    assert_eq!(FeatureId::Notifications.as_str(), "notifications");
 }
 
 #[test]

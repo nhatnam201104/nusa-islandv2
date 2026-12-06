@@ -246,9 +246,9 @@ async function runSystemScenario(run) {
         // 7. Mốc 3b (View::MusicOutput): từ Home → tab Music → nút Loa → chọn đầu ra thứ 2 → "← Nhạc" → về Home & ẩn.
         backend.resetCounters();
         const hasDemo = GLib.getenv('NUSA_DEMO') === '1';
-        const barWidth = hasDemo ? 302.5 + 33.125 : 302.5;
+        const barWidth = hasDemo ? 345 + 33.125 : 345;
         const barLeft = 690 - barWidth / 2;
-        const pillW = barWidth - 12.5 - (hasDemo ? 7 : 6) * 33.125;
+        const pillW = barWidth - 12.5 - (hasDemo ? 8 : 7) * 33.125;
         const musicTabX = barLeft + 6.25 + pillW + 33.125 / 2;
         const homeTabY = 183 + 12.5 + 33.75 / 2;
         await run.pointer.click(P.screenPoint({dx: musicTabX, dy: homeTabY}));
@@ -303,7 +303,7 @@ async function runSystemScenario(run) {
             const curView = P.session()?.debugState?.state?.view;
             if (curView && curView !== 'home' && P.session()?.debugState?.state?.expanded) {
                 const hasDemo = GLib.getenv('NUSA_DEMO') === '1';
-                const barWidth = hasDemo ? 302.5 + 33.125 : 302.5;
+                const barWidth = hasDemo ? 345 + 33.125 : 345;
                 const barLeft = 690 - barWidth / 2;
                 const homeTabX = barLeft + 6.25 + 33.125 / 2;
                 const panelH = curView === 'music-output' ? 464 : curView === 'music' ? 241 : 183;

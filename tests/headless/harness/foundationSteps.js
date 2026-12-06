@@ -21,12 +21,12 @@ const RESPAWN_LIMIT_MS = 2000;
 const CENTER_X = 690;
 const COLLAPSED_W = 290;
 const COLLAPSED_H = 43;
-const TABBAR_W = 302.5;
+const TABBAR_W = 345;
 const TABBAR_H = 33.75;
 const TABBAR_GAP = 12.5;
 const TABBAR_STEP = 33.125;
 const TABBAR_PAD_X = 6.25;
-const TABBAR_PILL_W = 91.25;
+const TABBAR_PILL_W = 100.625;
 const HOME_W_FULL = 1312;
 const HOME_H = 183;
 const DEMO_H = 275;
@@ -130,7 +130,20 @@ export async function foundationSteps(run) {
 
     await run.sleep(500);
     const ptrReveal = await run.revealByPointer();
+    run.pointer.moveTo(run.centerX(), P.monitor().y + 120);
+    await run.sleep(25);
+    run.pointer.moveTo(...P.screenPoint(P.PILL));
+    await run.waitFor(
+        () => P.session()?.debugState?.reveal?.hovered === true,
+        'hovered true on collapsed pill (long)',
+        400,
+    ).catch(() => {});
     run.moveAway();
+    await run.waitFor(
+        () => !P.session()?.debugState?.reveal?.hovered,
+        'hovered false after moveAway (long)',
+        400,
+    ).catch(() => {});
     const leaveLongUs = GLib.get_monotonic_time();
     await run.sleep(250);
     const longColors = await sampleCollapsedColors(run, 'act-long');
@@ -241,7 +254,7 @@ export async function foundationSteps(run) {
     send({t: 'demo.activity', kind: 'short', on: false});
     await waitConcealed(run);
 
-    // 6. Bấm tab demo / tab Home, tab mờ, vùng click 268.5 px, và thời gian cross-fade.
+    // 6. Bấm tab demo / tab Home, tab mờ, vùng click 276 pt (345 px), và thời gian cross-fade.
     await tabbarAndFillSteps(run);
 
     // 7. kill -9 tiến trình khi Short activity đang bật → respawn và hiện lại dạng thu gọn ≤ 2 s.
@@ -293,7 +306,7 @@ async function tabbarAndFillSteps(run) {
     run.check('dimmedTabDoesNotSwitch', P.session().debugState.state.view === 'home');
 
     // Bấm tab Demo → state đổi `demo`, cross-fade xong trong CONTENT_FADE_OUT_S + CONTENT_FADE_IN_S (+1 khung).
-    const demoX = barLeft + TABBAR_PAD_X + TABBAR_PILL_W + 6 * TABBAR_STEP + TABBAR_STEP / 2;
+    const demoX = barLeft + TABBAR_PAD_X + TABBAR_PILL_W + 7 * TABBAR_STEP + TABBAR_STEP / 2;
     await run.pointer.click(P.screenPoint({dx: demoX, dy: y}));
     const clickUs = GLib.get_monotonic_time();
     await run.waitFor(() => P.session()?.debugState?.state?.view === 'demo', 'demo tab switch', 2000);

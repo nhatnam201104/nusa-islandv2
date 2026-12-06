@@ -26,6 +26,7 @@ const VIEW_HEIGHTS = {
     'prompter-voice': 316,
     ai: 225,
     files: 225,
+    notifications: 248,
     demo: 275,
 };
 
@@ -41,10 +42,11 @@ const TAB_INDEX = {
     'prompter-voice': 4,
     ai: 5,
     files: 6,
-    demo: 7,
+    notifications: 7,
+    demo: 8,
 };
 
-const TABBAR_WIDTH = 302.5;
+const TABBAR_WIDTH = 345;
 const TABBAR_GAP = 12.5;
 const TABBAR_HEIGHT = 33.75;
 const TABBAR_ICON_STEP = 33.125;
@@ -58,7 +60,7 @@ function primaryMonitorRect() {
 function tabPoint(run, activeView, targetIndex) {
     const m = primaryMonitorRect();
     const hasDemo = GLib.getenv('NUSA_DEMO') === '1';
-    const tabCount = 7 + (hasDemo ? 1 : 0);
+    const tabCount = 8 + (hasDemo ? 1 : 0);
     const barW = TABBAR_WIDTH + (hasDemo ? TABBAR_ICON_STEP : 0);
     const pillW = barW - 2 * TABBAR_PADDING_X - (tabCount - 1) * TABBAR_ICON_STEP;
     const activeIdx = TAB_INDEX[activeView] ?? 0;

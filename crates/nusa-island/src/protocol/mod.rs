@@ -17,7 +17,7 @@ pub use self::core::{
     encode_line,
 };
 use crate::feature::{
-    FeatureIn, FeatureOut, HomeSlot, calendar, clipboard, media, system, tray,
+    FeatureIn, FeatureOut, HomeSlot, calendar, clipboard, media, notifications, system, tray,
 };
 
 pub const PROTO_VERSION: u32 = 1;
@@ -54,6 +54,10 @@ pub enum Inbound {
     /// Danh sách và thứ tự các ô trên màn `Home` từ GSettings `home-slots`.
     HomeSlots {
         slots: Vec<HomeSlot>,
+    },
+    /// Chuyển sang tab đang bật liền trước/liền sau (điều hướng phím mũi tên).
+    StepTab {
+        dir: crate::tabs::TabStep,
     },
     /// Tin `<feature>.*`. Controller chuyển cho `feature::host`, không tới `Model`.
     Feature(FeatureIn),
@@ -98,6 +102,9 @@ fn route(
         clipboard::PREFIX => clipboard::protocol::parse(name, value).map(FeatureIn::Clipboard),
         calendar::PREFIX => calendar::protocol::parse(name, value).map(FeatureIn::Calendar),
         tray::PREFIX => tray::protocol::parse(name, value).map(FeatureIn::Tray),
+        notifications::PREFIX => {
+            notifications::protocol::parse(name, value).map(FeatureIn::Notifications)
+        }
         #[cfg(debug_assertions)]
         crate::feature::demo::PREFIX => crate::feature::demo::protocol::parse(name, value),
         _ => Err(ProtocolError::Invalid(format!(

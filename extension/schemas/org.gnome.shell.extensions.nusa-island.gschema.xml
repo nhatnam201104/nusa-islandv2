@@ -158,5 +158,27 @@
       <summary>Maximum items stored in the file tray</summary>
     </key>
     <!-- feature: tray (Mốc 6b) — kết thúc -->
+
+    <!-- ====================================================================== -->
+    <!-- Vùng ngăn cách tĩnh giữa tray và notifications (không sửa dòng này)    -->
+    <!-- ====================================================================== -->
+
+    <!-- feature: notifications — bắt đầu -->
+    <key name="notifications-enabled" type="b">
+      <default>true</default>
+      <summary>Enable notifications tab and GNOME tray sync</summary>
+      <description>Display active GNOME notifications in the Notifications tab and sync actions two-way.</description>
+    </key>
+    <key name="notifications-banner-preview" type="b">
+      <default>true</default>
+      <summary>Preview incoming notifications in the collapsed notch</summary>
+      <description>Briefly expand the collapsed notch when a new notification arrives while unlocked.</description>
+    </key>
+    <key name="notifications-max-items" type="i">
+      <range min="10" max="200"/>
+      <default>50</default>
+      <summary>Maximum notifications kept in the Notifications tab</summary>
+    </key>
+    <!-- feature: notifications — kết thúc -->
   </schema>
 </schemalist>

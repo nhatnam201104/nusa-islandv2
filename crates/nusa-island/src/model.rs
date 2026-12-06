@@ -11,7 +11,7 @@ use crate::protocol::{
     ActivityKindWire, DockSize, GlassRect, Inbound, LogLevel, OpenReason, Outbound, PROTO_VERSION,
 };
 use crate::shape::{self, Outline, Rect};
-use crate::tabs::TabBar;
+use crate::tabs::{TabBar, TabStep};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
@@ -201,7 +201,7 @@ impl Model {
                 reason: OpenReason::Hover,
             } => {
                 if self.mode == Mode::Collapsed && self.is_hovered {
-                    self.with_mode(Mode::Expanded(self.last_view))
+                    self.with_mode(Mode::Expanded(self.expand_target_from_collapsed()))
                 } else {
                     (self, Vec::new())
                 }
@@ -235,6 +235,7 @@ impl Model {
             }
             Inbound::Reveal { .. } => (self, Vec::new()),
             Inbound::HomeSlots { ref slots } => (self.with_configured_home_slots(slots), Vec::new()),
+            Inbound::StepTab { dir } => self.step_tab(dir),
             // Controller chuyển tin của feature cho `feature::host`, không qua đây.
             Inbound::Feature(_) => (self, Vec::new()),
         }
@@ -306,10 +307,33 @@ impl Model {
         }
     }
 
+    /// Chọn màn mở rộng khi mở từ dạng thu gọn: nếu banner thông báo ngắn đang giữ notch thì
+    /// mở thẳng vào tab `"Thông báo"`, ngược lại quay về `last_view`.
+    fn expand_target_from_collapsed(&self) -> View {
+        if self.collapsed_holder == Some(FeatureId::Notifications)
+            && self.reported_activity == Some(ActivityKindWire::Short)
+        {
+            View::Notifications
+        } else {
+            self.last_view
+        }
+    }
+
+    /// Chuyển sang tab đang bật liền trước/liền sau khi đang mở rộng (điều hướng phím mũi tên).
+    pub fn step_tab(self, dir: TabStep) -> (Self, Vec<Outbound>) {
+        match self.mode {
+            Mode::Expanded(active) => {
+                let next = self.tabs.step(active, dir);
+                self.select(next)
+            }
+            Mode::Collapsed | Mode::Hidden => (self, Vec::new()),
+        }
+    }
+
     /// Click lên notch. Chỉ dạng thu gọn mới mở rộng (quyết định 10c: không mở bằng hover).
     pub fn click(self) -> (Self, Vec<Outbound>) {
         match self.mode {
-            Mode::Collapsed => self.with_mode(Mode::Expanded(self.last_view)),
+            Mode::Collapsed => self.with_mode(Mode::Expanded(self.expand_target_from_collapsed())),
             _ => (self, Vec::new()),
         }
     }
@@ -318,7 +342,7 @@ impl Model {
     /// sáng để đổi màn (tab mờ hay ngoài thanh tab thì bỏ qua).
     pub fn click_at(self, x: f64, y: f64) -> (Self, Vec<Outbound>) {
         match self.mode {
-            Mode::Collapsed => self.with_mode(Mode::Expanded(self.last_view)),
+            Mode::Collapsed => self.with_mode(Mode::Expanded(self.expand_target_from_collapsed())),
             Mode::Expanded(active) => {
                 let outline = self.target_outline();
                 match self.tabs.hit_test(&outline, active, x, y) {

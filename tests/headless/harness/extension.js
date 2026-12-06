@@ -16,6 +16,7 @@ import {foundationSteps, noDemoSteps} from './foundationSteps.js';
 import {glassSteps} from './glassSteps.js';
 import {steps as lockscreenSteps} from './lockscreenSteps.js';
 import {steps as mediaSteps} from './mediaSteps.js';
+import {steps as notificationsSteps} from './notificationsSteps.js';
 import {PlainClient} from './plainClient.js';
 import {VirtualPointer} from './pointer.js';
 import * as P from './probes.js';
@@ -128,7 +129,7 @@ class Run {
                 await foundationSteps(this);
             else
                 await noDemoSteps(this);
-            for (const step of [...mediaSteps, ...systemSteps, ...clipboardSteps, ...lockscreenSteps, ...calendarSteps, ...traySteps])
+            for (const step of [...mediaSteps, ...systemSteps, ...clipboardSteps, ...lockscreenSteps, ...calendarSteps, ...traySteps, ...notificationsSteps])
                 await step(this);
             await glassSteps(this);
 

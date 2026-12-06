@@ -317,6 +317,37 @@ fn draw_icon(snapshot: &gtk::Snapshot, tab: TabId, x: f64, y: f64, s: f64, color
             }
             snapshot.append_stroke(&board.to_path(), &stroke(0.10), &rgba_color);
         }
+        TabId::Notifications => {
+            // Chuông thông báo: vòm chuông, vành đáy ngang và quả lắc tròn phía dưới.
+            let bell = gsk::PathBuilder::new();
+            let (sx0, sy0) = px(0.50, 0.11);
+            let (sx1, sy1) = px(0.50, 0.17);
+            bell.move_to(sx0 as f32, sy0 as f32);
+            bell.line_to(sx1 as f32, sy1 as f32);
+
+            let (bx0, by0) = px(0.24, 0.68);
+            let (bx1, _) = px(0.76, 0.68);
+            let (lx, ly) = px(0.27, 0.44);
+            let (tx, ty) = px(0.50, 0.17);
+            let (rx, ry) = px(0.73, 0.44);
+            let (clx, cly) = px(0.27, 0.17);
+            let (crx, cry) = px(0.73, 0.17);
+            bell.move_to(bx0 as f32, by0 as f32);
+            bell.line_to(lx as f32, ly as f32);
+            bell.quad_to(clx as f32, cly as f32, tx as f32, ty as f32);
+            bell.quad_to(crx as f32, cry as f32, rx as f32, ry as f32);
+            bell.line_to(bx1 as f32, by0 as f32);
+
+            let (rim0, rim_y) = px(0.14, 0.68);
+            let (rim1, _) = px(0.86, 0.68);
+            bell.move_to(rim0 as f32, rim_y as f32);
+            bell.line_to(rim1 as f32, rim_y as f32);
+            snapshot.append_stroke(&bell.to_path(), &stroke(0.10), &rgba_color);
+
+            let clapper = gsk::PathBuilder::new();
+            clapper.add_circle(&pt(x + s * 0.50, y + s * 0.83), (s * 0.09) as f32);
+            snapshot.append_fill(&clapper.to_path(), gsk::FillRule::Winding, &rgba_color);
+        }
         #[cfg(debug_assertions)]
         TabId::Demo => {
             // Lục giác rỗng cho tab thử nghiệm (chỉ bản debug).

@@ -49,6 +49,7 @@ export class NotchSession {
         this._isAutohidePanel = false;
         this._lastClientHomeSlots = null;
         this._panelSignals = [];
+        this._stageKeyCaptureId = 0;
         this._homeSlotsChangedId = settings
             ? settings.connect('changed::home-slots', () => this._sendHomeSlots())
             : 0;
@@ -146,6 +147,7 @@ export class NotchSession {
     }
 
     destroy() {
+        this._disconnectStageKeyCapture();
         this._features.destroy();
         this._disconnectHiddenTopHoverWatch();
         this._panelSignals.forEach(([obj, id]) => obj.disconnect(id));
@@ -322,11 +324,13 @@ export class NotchSession {
         this._client.send({t: 'visible', on: visible});
         this._reveal.visible(visible);
         this._syncPanelHold();
+        this._syncKeyCapture();
     }
 
     // Tiến trình (re)start: nó không nhớ gì, gửi lại toàn bộ trạng thái.
     _onReady() {
         this._clientState = {expanded: false, view: 'hidden'};
+        this._syncKeyCapture();
         this._dock.sync();
         const size = this._dock.size;
         if (size)
@@ -365,6 +369,7 @@ export class NotchSession {
             this._clientState = {expanded: msg.expanded === true, view: msg.view ?? 'hidden'};
             this._dock.setExpanded(msg.expanded === true);
             this._reveal.expanded(msg.expanded === true);
+            this._syncKeyCapture();
             break;
         case 'hover':
             this._reveal.hover(msg.on === true);
@@ -393,6 +398,55 @@ export class NotchSession {
         default:
             this._log.warn(`unknown message type '${msg.t}'`);
         }
+    }
+
+    _syncKeyCapture() {
+        const shouldCapture = Boolean(this._clientState.expanded && this._visibility.visible);
+        if (!shouldCapture) {
+            this._disconnectStageKeyCapture();
+            return;
+        }
+        if (this._stageKeyCaptureId || typeof global?.stage?.connect !== 'function')
+            return;
+        this._stageKeyCaptureId = global.stage.connect(
+            'captured-event',
+            (_stage, event) => this._onStageCapturedEvent(event),
+        );
+    }
+
+    _disconnectStageKeyCapture() {
+        if (this._stageKeyCaptureId && typeof global?.stage?.disconnect === 'function')
+            global.stage.disconnect(this._stageKeyCaptureId);
+        this._stageKeyCaptureId = 0;
+    }
+
+    _onStageCapturedEvent(event) {
+        if (!this._clientState.expanded || !this._visibility.visible)
+            return Clutter.EVENT_PROPAGATE;
+        if (event.type() !== Clutter.EventType.KEY_PRESS)
+            return Clutter.EVENT_PROPAGATE;
+        if (Main.actionMode !== undefined && Main.actionMode !== Shell.ActionMode.NORMAL)
+            return Clutter.EVENT_PROPAGATE;
+        if (this._layer.window && global.display.focus_window === this._layer.window)
+            return Clutter.EVENT_PROPAGATE;
+        if (!this._reveal.state.hovered)
+            return Clutter.EVENT_PROPAGATE;
+        const modMask = Clutter.ModifierType.SHIFT_MASK |
+            Clutter.ModifierType.CONTROL_MASK |
+            Clutter.ModifierType.MOD1_MASK |
+            Clutter.ModifierType.SUPER_MASK;
+        if ((event.get_state() & modMask) !== 0)
+            return Clutter.EVENT_PROPAGATE;
+        const sym = event.get_key_symbol();
+        if (sym === Clutter.KEY_Left || sym === Clutter.KEY_KP_Left) {
+            this._client.send({t: 'step_tab', dir: 'prev'});
+            return Clutter.EVENT_STOP;
+        }
+        if (sym === Clutter.KEY_Right || sym === Clutter.KEY_KP_Right) {
+            this._client.send({t: 'step_tab', dir: 'next'});
+            return Clutter.EVENT_STOP;
+        }
+        return Clutter.EVENT_PROPAGATE;
     }
 }
 

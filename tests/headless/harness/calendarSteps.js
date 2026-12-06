@@ -32,14 +32,15 @@ const VIEW_HEIGHTS = {
     'prompter-voice': 316,
     ai: 225,
     files: 225,
+    notifications: 248,
 };
 
-const TABBAR_WIDTH = 302.5;
+const TABBAR_WIDTH = 345;
 const TABBAR_GAP = 12.5;
 const TABBAR_HEIGHT = 33.75;
 const TABBAR_ICON_STEP = 33.125;
 const TABBAR_PADDING_X = 6.25;
-const TABBAR_PILL_W = 91.25;
+const TABBAR_PILL_W = 100.625;
 
 function send(msg) {
     if (!P.session()?.notchClient?.send(msg))

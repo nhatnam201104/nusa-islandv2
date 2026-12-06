@@ -3,15 +3,15 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use gtk::cairo;
 use gtk::prelude::*;
+use gtk::{cairo, gdk, glib};
 
 use crate::feature::FeatureId;
 use crate::layout::Layer;
 use crate::metrics::{SURFACE_HEIGHT, SURFACE_WIDTH};
 use crate::model::Model;
 use crate::shape::Rect;
-use crate::tabs::TabBar;
+use crate::tabs::{TabBar, TabStep};
 
 use super::content::ContentHooks;
 use super::stage::{Stage, StageHooks, Target};
@@ -29,6 +29,7 @@ pub struct PointerHooks {
     pub on_enter: Box<dyn Fn()>,
     pub on_leave: Box<dyn Fn()>,
     pub on_motion: Box<dyn Fn(f64, f64) -> bool>,
+    pub on_step_tab: Box<dyn Fn(TabStep)>,
 }
 
 pub struct NotchWindow {
@@ -119,6 +120,7 @@ fn attach_pointer(window: &gtk::ApplicationWindow, stage: &Stage, hooks: Pointer
         on_enter,
         on_leave,
         on_motion,
+        on_step_tab,
     } = hooks;
     let click = gtk::GestureClick::new();
     click.set_propagation_phase(gtk::PropagationPhase::Capture);
@@ -137,6 +139,38 @@ fn attach_pointer(window: &gtk::ApplicationWindow, stage: &Stage, hooks: Pointer
         on_leave();
     });
     window.add_controller(motion);
+
+    let key = gtk::EventControllerKey::new();
+    key.set_propagation_phase(gtk::PropagationPhase::Capture);
+    let key_window = window.clone();
+    key.connect_key_pressed(move |_, keyval, _, state| {
+        let mods = gdk::ModifierType::CONTROL_MASK
+            | gdk::ModifierType::ALT_MASK
+            | gdk::ModifierType::SUPER_MASK
+            | gdk::ModifierType::SHIFT_MASK;
+        if state.intersects(mods) {
+            return glib::Propagation::Proceed;
+        }
+        if let Some(focus) = GtkWindowExt::focus(&key_window)
+            && (focus.is::<gtk::Text>()
+                || focus.is::<gtk::Editable>()
+                || focus.ancestor(gtk::Editable::static_type()).is_some())
+        {
+            return glib::Propagation::Proceed;
+        }
+        match keyval {
+            gdk::Key::Left | gdk::Key::KP_Left => {
+                on_step_tab(TabStep::Prev);
+                glib::Propagation::Stop
+            }
+            gdk::Key::Right | gdk::Key::KP_Right => {
+                on_step_tab(TabStep::Next);
+                glib::Propagation::Stop
+            }
+            _ => glib::Propagation::Proceed,
+        }
+    });
+    window.add_controller(key);
 }
 
 /// GTK có thể đặt lại input region sau mỗi lần layout surface, nên áp lại mỗi lần.

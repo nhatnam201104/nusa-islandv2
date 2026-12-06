@@ -131,10 +131,19 @@ export class GlassLayer {
     constructor() {
         this._rect = null;
         this._isEnabled = true;
+        this._isDestroyed = false;
         this._windowActor = null;
         this._windowSignals = [];
         this._fadeSourceId = 0;
         this.actor = new GlassActor();
+        this._actorDestroyId = this.actor.connect('destroy', () => {
+            this._isDestroyed = true;
+            this._actorDestroyId = 0;
+            this._stopFade();
+            this._unwatchWindow();
+            this._windowActor = null;
+            this._piece = null;
+        });
         this._piece = new Clutter.Actor({visible: false, offscreen_redirect: 0});
         this._piece.add_effect(new Shell.BlurEffect({
             mode: Shell.BlurMode.BACKGROUND,
@@ -173,6 +182,13 @@ export class GlassLayer {
     }
 
     destroy() {
+        if (this._isDestroyed)
+            return;
+        this._isDestroyed = true;
+        if (this._actorDestroyId) {
+            this.actor.disconnect(this._actorDestroyId);
+            this._actorDestroyId = 0;
+        }
         this._stopFade();
         this._unwatchWindow();
         this._windowActor = null;
@@ -182,6 +198,8 @@ export class GlassLayer {
     }
 
     _apply(rect) {
+        if (this._isDestroyed)
+            return;
         const wasShown = this.actor.visible;
         this._rect = rect;
         const isShown = Boolean(rect && this._windowActor && this._isEnabled);
@@ -208,6 +226,10 @@ export class GlassLayer {
         setStep();
         this.actor.show();
         this._fadeSourceId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, GLASS_FADE_IN_MS / (FADE_STEPS - 1), () => {
+            if (this._isDestroyed) {
+                this._fadeSourceId = 0;
+                return GLib.SOURCE_REMOVE;
+            }
             step++;
             setStep();
             if (step < FADE_STEPS)
@@ -224,7 +246,7 @@ export class GlassLayer {
     }
 
     _layout() {
-        if (!this._rect || !this._windowActor || !this._piece)
+        if (this._isDestroyed || !this._rect || !this._windowActor || !this._piece)
             return;
         const [x, y, w, h, r] = this._rect;
         const ox = this._windowActor.x + x;

@@ -20,6 +20,7 @@ Quyết định 11: pipe stdin/stdout, **mỗi dòng một object JSON**, có tr
 | `visible` | `on: bool` | Layer bị ẩn (overview/fullscreen): Rust về `hidden` ngay, **dừng mọi animation/timer**. Hiện lại thì vẫn ẩn, chờ `reveal` |
 | `reveal` | `on: bool`, `reason: "hover"\|"edge"\|"panel"\|"key"\|"activity"` | Extension quyết định hiện/ẩn dạng thu gọn theo quyết định 10 (giữ mép trên, rào áp lực, chuột rời 1 s). Rust chỉ vẽ, không tự đoán hover |
 | `home_slots` | `slots: string[]` | Đồng bộ danh sách & thứ tự các ô trên màn `Home` từ GSettings `home-slots` (`media`, `timer`, `mixer`, `meters`, `week`) |
+| `step_tab` | `dir: "prev"\|"next"` | Chuyển sang tab đang bật liền trước/liền sau theo thanh tab (xoay vòng, bỏ qua tab mờ) |
 
 ### Rust → extension (stdout)
 
@@ -212,4 +213,46 @@ Kế hoạch: `docs/milestone-6b-plan.md` (`tray.*`).
 
 ```json
 {"t":"tray.status","count":2}
+```
+
+---
+
+<!-- ======================================================================== -->
+<!-- Vùng ngăn cách tĩnh giữa tray và notifications (không sửa các dòng này)  -->
+<!-- ======================================================================== -->
+
+## notifications
+
+Đồng bộ 2 chiều với `Main.messageTray` của GNOME Shell (`View::Notifications` `625 × 248 px`, banner thu gọn `390 × 43 px`).
+
+### Extension → Rust (stdin — notifications)
+
+<!-- notifications:in -->
+| `t` | Trường | Ý nghĩa |
+|---|---|---|
+| `notifications.config` | `enabled: bool`, `banner_preview: bool`, `dnd: bool`, `max_items: number` (`10..=200`) | Đồng bộ GSettings (`notifications-enabled`, `notifications-banner-preview`, `notifications-max-items`) và `org.gnome.desktop.notifications` (`show-banners`) |
+| `notifications.sync` | `items: NotificationItem[]` (`<= 200` mục) | Đồng bộ toàn bộ danh sách thông báo đang hoạt động (rỗng khi khoá màn hình hoặc tắt feature) |
+| `notifications.incoming` | `item: NotificationItem` (`id`, `app_name`, `icon?`, `title`, `body`, `timestamp_ms`, `urgency`, `resident`) | Báo thông báo mới vừa tới (bật banner ngắn `3000 ms` nếu thoả điều kiện) |
+
+```json
+{"t":"notifications.config","enabled":true,"banner_preview":true,"dnd":false,"max_items":50}
+{"t":"notifications.incoming","id":1,"app_name":"Chat","icon":"mail-unread-symbolic","title":"Tin nhắn mới","body":"Xin chào","timestamp_ms":1796544000000,"urgency":"normal","resident":false}
+{"t":"notifications.sync","items":[]}
+```
+
+### Rust → extension (stdout — notifications)
+
+<!-- notifications:out -->
+| `t` | Trường | Ý nghĩa |
+|---|---|---|
+| `notifications.activate` | `id: u64` | Kích hoạt thông báo tương ứng trong GNOME Shell và thu gọn notch |
+| `notifications.dismiss` | `id: u64` | Đóng/xoá một thông báo khỏi `Main.messageTray` (`DISMISSED`) |
+| `notifications.clear` | — | Xoá toàn bộ thông báo không phải `resident` |
+| `notifications.set_dnd` | `dnd: bool` | Cập nhật khoá `show-banners` của `org.gnome.desktop.notifications` (`!dnd`) |
+
+```json
+{"t":"notifications.activate","id":1}
+{"t":"notifications.dismiss","id":1}
+{"t":"notifications.clear"}
+{"t":"notifications.set_dnd","dnd":true}
 ```

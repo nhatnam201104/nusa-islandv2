@@ -1,11 +1,22 @@
 //! Thanh tab nổi dưới đáy panel (nền chung Q4, T6): thuần, bất biến, không GTK.
 //!
-//! Thứ tự cố định 7 tab theo video: Chính (`home`), Nhạc (`music`), Lịch (`calendar`), Khay (`tray`),
-//! Nhắc chữ (`prompter`), Trợ lý (`ai`), Lệnh (`files`). Tab chưa có feature nhận màn vẫn hiện
-//! (mờ) nhưng không bấm được; tab `demo` (chỉ bản debug khi bật) nối thêm sau cùng.
+//! Thứ tự cố định 8 tab theo video + Thông báo: Chính (`home`), Nhạc (`music`), Lịch (`calendar`),
+//! Khay (`tray`), Nhắc chữ (`prompter`), Trợ lý (`ai`), Clipboard (`files`), Thông báo (`notifications`).
+//! Tab chưa có feature nhận màn vẫn hiện (mờ) nhưng không bấm được; tab `demo` (chỉ bản debug khi
+//! bật) nối thêm sau cùng.
+
+use serde::{Deserialize, Serialize};
 
 use crate::metrics::{TABBAR_GAP, TABBAR_HEIGHT, TABBAR_ICON_STEP, TABBAR_WIDTH, View, pt};
 use crate::shape::{Outline, Rect};
+
+/// Hướng bước sang tab liền trước hoặc liền sau khi điều hướng bằng phím mũi tên.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TabStep {
+    Prev,
+    Next,
+}
 
 /// Khoảng đệm hai đầu bên trong viên nang thanh tab và chiều cao viên sáng tab đang chọn.
 pub const PADDING_X: f64 = pt(5.0);
@@ -21,13 +32,14 @@ pub enum TabId {
     Prompter,
     Ai,
     Files,
+    Notifications,
     #[cfg(debug_assertions)]
     Demo,
 }
 
 impl TabId {
-    /// Đủ 7 tab cố định theo thứ tự video (nền chung Q4).
-    pub const FIXED: [TabId; 7] = [
+    /// Đủ 8 tab cố định theo thứ tự thanh tab (nền chung Q4 + Thông báo).
+    pub const FIXED: [TabId; 8] = [
         TabId::Home,
         TabId::Music,
         TabId::Calendar,
@@ -35,6 +47,7 @@ impl TabId {
         TabId::Prompter,
         TabId::Ai,
         TabId::Files,
+        TabId::Notifications,
     ];
 
     pub const fn root_view(self) -> View {
@@ -46,6 +59,7 @@ impl TabId {
             TabId::Prompter => View::Prompter,
             TabId::Ai => View::Ai,
             TabId::Files => View::Files,
+            TabId::Notifications => View::Notifications,
             #[cfg(debug_assertions)]
             TabId::Demo => View::Demo,
         }
@@ -60,6 +74,7 @@ impl TabId {
             TabId::Prompter => "Nhắc chữ",
             TabId::Ai => "Trợ lý",
             TabId::Files => "Clipboard",
+            TabId::Notifications => "Thông báo",
             #[cfg(debug_assertions)]
             TabId::Demo => "Demo",
         }
@@ -74,6 +89,7 @@ impl TabId {
             TabId::Prompter => Some(4),
             TabId::Ai => Some(5),
             TabId::Files => Some(6),
+            TabId::Notifications => Some(7),
             #[cfg(debug_assertions)]
             TabId::Demo => None,
         }
@@ -90,6 +106,7 @@ pub const fn tab_for_view(view: View) -> TabId {
         View::Prompter | View::PrompterVoice => TabId::Prompter,
         View::Ai => TabId::Ai,
         View::Files => TabId::Files,
+        View::Notifications => TabId::Notifications,
         #[cfg(debug_assertions)]
         View::Demo => TabId::Demo,
     }
@@ -108,8 +125,8 @@ pub struct TabSlot {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TabBar {
-    /// Bitmask cho 7 tab cố định; `Home` (bit 0) luôn bật.
-    enabled_mask: u8,
+    /// Bitmask cho 8 tab cố định; `Home` (bit 0) luôn bật.
+    enabled_mask: u16,
     #[cfg(debug_assertions)]
     has_demo: bool,
 }
@@ -121,7 +138,7 @@ impl Default for TabBar {
 }
 
 impl TabBar {
-    /// Thanh tab mặc định: 7 tab cố định, chỉ `Home` bấm được.
+    /// Thanh tab mặc định: 8 tab cố định, chỉ `Home` bấm được.
     pub const fn empty() -> Self {
         Self {
             enabled_mask: 1,
@@ -133,7 +150,7 @@ impl TabBar {
     /// Dựng theo danh sách màn mà các feature đã đăng ký cấp. `Home` luôn bấm được; `Demo` chỉ
     /// hiện thêm sau cùng khi có feature đăng ký `View::Demo`.
     pub fn new(owned_views: &[View]) -> Self {
-        let mut enabled_mask = 1u8;
+        let mut enabled_mask = 1u16;
         for (i, tab) in TabId::FIXED.into_iter().enumerate().skip(1) {
             if owned_views.contains(&tab.root_view()) {
                 enabled_mask |= 1 << i;
@@ -255,6 +272,23 @@ impl TabBar {
             .into_iter()
             .find(|s| local_x >= s.rect.x && local_x < s.rect.x + s.rect.w && s.enabled)
             .map(|s| s.view)
+    }
+
+    /// Chuyển sang tab đang bật liền trước/liền sau theo thứ tự hiển thị (xoay vòng, bỏ qua tab mờ).
+    pub fn step(&self, active: View, dir: TabStep) -> View {
+        let enabled: Vec<TabId> = self
+            .tab_ids()
+            .into_iter()
+            .filter(|&id| self.is_enabled(id))
+            .collect();
+        let len = enabled.len();
+        let cur = tab_for_view(active);
+        let pos = enabled.iter().position(|&id| id == cur).unwrap_or(0);
+        let next = match dir {
+            TabStep::Next => (pos + 1) % len,
+            TabStep::Prev => (pos + len - 1) % len,
+        };
+        enabled[next].root_view()
     }
 }
 

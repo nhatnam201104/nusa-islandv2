@@ -20,10 +20,11 @@ const VIEW_HEIGHTS = {
     'prompter-voice': 316,
     ai: 225,
     files: 225,
+    notifications: 248,
 };
 
 const FILES_PANEL_W = 625;
-const TABBAR_WIDTH = 302.5;
+const TABBAR_WIDTH = 345;
 const TABBAR_GAP = 12.5;
 const TABBAR_HEIGHT = 33.75;
 const TABBAR_ICON_STEP = 33.125;
@@ -39,7 +40,7 @@ function filesTabPoint(run, activeView) {
     const hasDemo = GLib.getenv('NUSA_DEMO') === '1';
     const barW = TABBAR_WIDTH + (hasDemo ? TABBAR_ICON_STEP : 0);
     const panelH = VIEW_HEIGHTS[activeView] ?? 183;
-    const offsetFromBarLeft = barW - TABBAR_PADDING_X - (hasDemo ? 1.5 : 0.5) * TABBAR_ICON_STEP;
+    const offsetFromBarLeft = barW - TABBAR_PADDING_X - (hasDemo ? 2.5 : 1.5) * TABBAR_ICON_STEP;
     const x = run.centerX() - barW / 2 + offsetFromBarLeft;
     const y = m.y + panelH + TABBAR_GAP + TABBAR_HEIGHT / 2;
     return {x, y};

@@ -38,6 +38,11 @@ tray tests/unit/tray*
 tray tests/headless/harness/tray*
 tray docs/milestone-6b-plan.md
 
+notifications crates/nusa-island/src/feature/notifications/**
+notifications extension/features/notifications.js
+notifications tests/unit/notifications*
+notifications tests/headless/harness/notifications*
+
 # File chung: chỉ cảnh báo, vẫn trả mã 0 để người review kiểm phần sửa nằm đúng mục/khối của mình.
 shared Cargo.toml
 shared Cargo.lock

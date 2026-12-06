@@ -660,3 +660,67 @@ fn open_hover_is_guarded_against_pipe_race_and_non_collapsed_modes() {
     assert_eq!(m.mode(), Mode::Expanded(View::Home));
     assert_eq!(out, vec![state(true, "home")]);
 }
+
+#[test]
+fn step_tab_switches_only_when_expanded_and_wraps_over_enabled_tabs() {
+    let tabs = TabBar::new(&[View::Music, View::Files, View::Notifications]);
+    let base = Model::new().with_tabs(tabs);
+
+    // Đang ẩn hoặc thu gọn -> bỏ qua step_tab.
+    let (m, out) = base.handle(&Inbound::StepTab {
+        dir: crate::tabs::TabStep::Next,
+    });
+    assert_eq!(m.mode(), Mode::Hidden);
+    assert!(out.is_empty());
+
+    let (collapsed, _) = run(base, &[REVEAL]);
+    let (m, out) = collapsed.step_tab(crate::tabs::TabStep::Prev);
+    assert_eq!(m.mode(), Mode::Collapsed);
+    assert!(out.is_empty());
+
+    // Đang mở rộng: Home -> Music -> Files -> Notifications -> Home (bỏ qua các tab mờ).
+    let (m, _) = run(base, &[OPEN]);
+    let (m, out) = m.handle(&Inbound::StepTab {
+        dir: crate::tabs::TabStep::Next,
+    });
+    assert_eq!(m.mode(), Mode::Expanded(View::Music));
+    assert_eq!(out, vec![state(true, "music")]);
+
+    let (m, _) = m.step_tab(crate::tabs::TabStep::Next);
+    assert_eq!(m.mode(), Mode::Expanded(View::Files));
+    let (m, _) = m.step_tab(crate::tabs::TabStep::Next);
+    assert_eq!(m.mode(), Mode::Expanded(View::Notifications));
+    let (m, _) = m.step_tab(crate::tabs::TabStep::Next);
+    assert_eq!(m.mode(), Mode::Expanded(View::Home));
+    let (m, _) = m.step_tab(crate::tabs::TabStep::Prev);
+    assert_eq!(m.mode(), Mode::Expanded(View::Notifications));
+}
+
+#[test]
+fn click_or_hover_open_during_notification_banner_opens_notifications_view() {
+    use crate::feature::{ActivityKind, ActivityUpdate, FeatureId};
+
+    let banner = ActivityUpdate {
+        on: true,
+        kind: ActivityKind::Short { ms: 3000 },
+    };
+    let (m, _) = run(Model::new(), &[REVEAL]);
+    let (m, _) = m.activity(FeatureId::Notifications, banner, 100);
+    assert_eq!(m.activity_holder(100), Some(FeatureId::Notifications));
+
+    // Bấm hoặc hover mở khi banner thông báo đang giữ dạng thu gọn -> vào thẳng View::Notifications.
+    let (clicked, out) = m.click_at(SURFACE_WIDTH / 2.0, 16.0);
+    assert_eq!(clicked.mode(), Mode::Expanded(View::Notifications));
+    assert_eq!(out, vec![state(true, "notifications")]);
+
+    let (hovered, _) = m.pointer(true);
+    let (opened, _) = hovered.handle(&Inbound::Open {
+        reason: OpenReason::Hover,
+    });
+    assert_eq!(opened.mode(), Mode::Expanded(View::Notifications));
+
+    // Khi đã hết hạn banner -> mở lại về last_view (Home).
+    let (expired, _) = m.expire_activity(4000);
+    let (fallback, _) = expired.click();
+    assert_eq!(fallback.mode(), Mode::Expanded(View::Home));
+}

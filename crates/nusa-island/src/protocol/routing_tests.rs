@@ -12,7 +12,14 @@ fn parse_err(line: &str) -> ProtocolError {
 
 #[test]
 fn known_feature_with_unknown_message_names_the_feature() {
-    for feature in ["media", "system", "clipboard", "calendar", "tray"] {
+    for feature in [
+        "media",
+        "system",
+        "clipboard",
+        "calendar",
+        "tray",
+        "notifications",
+    ] {
         let err = parse_err(&format!(r#"{{"t":"{feature}.x"}}"#));
         assert_eq!(
             err,
@@ -119,4 +126,24 @@ fn reveal_accepts_activity_reason() {
             reason: RevealReason::Activity
         }
     );
+}
+
+#[test]
+fn parses_step_tab_directions_and_rejects_invalid() {
+    assert_eq!(
+        parse_line(r#"{"t":"step_tab","dir":"prev"}"#).unwrap(),
+        Inbound::StepTab {
+            dir: crate::tabs::TabStep::Prev
+        }
+    );
+    assert_eq!(
+        parse_line(r#"{"t":"step_tab","dir":"next"}"#).unwrap(),
+        Inbound::StepTab {
+            dir: crate::tabs::TabStep::Next
+        }
+    );
+    assert!(matches!(
+        parse_line(r#"{"t":"step_tab","dir":"up"}"#).unwrap_err(),
+        ProtocolError::Invalid(_)
+    ));
 }

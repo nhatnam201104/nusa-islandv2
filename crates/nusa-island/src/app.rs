@@ -170,7 +170,8 @@ fn build_features(ctl: &Rc<Controller>) -> Vec<Rc<dyn crate::feature::Feature>> 
 }
 
 fn pointer_hooks(ctl: &Rc<Controller>) -> PointerHooks {
-    let (click, enter, leave, motion) = (
+    let (click, enter, leave, motion, step_tab) = (
+        Rc::downgrade(ctl),
         Rc::downgrade(ctl),
         Rc::downgrade(ctl),
         Rc::downgrade(ctl),
@@ -205,6 +206,7 @@ fn pointer_hooks(ctl: &Rc<Controller>) -> PointerHooks {
                 c.model.get().is_clickable_at(x, y)
             })
         }),
+        on_step_tab: Box::new(move |dir| with(&step_tab, |c| c.dispatch(|m| m.step_tab(dir)))),
     }
 }
 

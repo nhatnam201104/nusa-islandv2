@@ -11,6 +11,7 @@ pub mod clipboard;
 pub mod demo;
 pub mod host;
 pub mod media;
+pub mod notifications;
 pub mod system;
 pub mod tray;
 
@@ -22,6 +23,7 @@ use self::{
     calendar::protocol::{CalendarIn, CalendarOut},
     clipboard::protocol::{ClipboardIn, ClipboardOut},
     media::protocol::{MediaIn, MediaOut},
+    notifications::protocol::{NotificationsIn, NotificationsOut},
     system::protocol::{SystemIn, SystemOut},
     tray::protocol::{TrayIn, TrayOut},
 };
@@ -35,6 +37,7 @@ pub enum FeatureId {
     Clipboard,
     Calendar,
     Tray,
+    Notifications,
     /// Dữ liệu giả để kiểm khung (nền chung Q5): chỉ bản debug, chỉ bật khi `NUSA_DEMO=1`.
     #[cfg(debug_assertions)]
     Demo,
@@ -50,6 +53,7 @@ impl FeatureId {
         FeatureId::Clipboard,
         FeatureId::Calendar,
         FeatureId::Tray,
+        FeatureId::Notifications,
         #[cfg(debug_assertions)]
         FeatureId::Demo,
         #[cfg(debug_assertions)]
@@ -70,6 +74,7 @@ impl FeatureId {
             FeatureId::Clipboard => clipboard::PREFIX,
             FeatureId::Calendar => calendar::PREFIX,
             FeatureId::Tray => tray::PREFIX,
+            FeatureId::Notifications => notifications::PREFIX,
             #[cfg(debug_assertions)]
             FeatureId::Demo => demo::PREFIX,
             #[cfg(debug_assertions)]
@@ -86,6 +91,7 @@ pub enum FeatureIn {
     Clipboard(ClipboardIn),
     Calendar(CalendarIn),
     Tray(TrayIn),
+    Notifications(NotificationsIn),
     #[cfg(debug_assertions)]
     Demo(demo::protocol::DemoIn),
     #[cfg(debug_assertions)]
@@ -106,6 +112,7 @@ impl FeatureIn {
             FeatureIn::Clipboard(_) => FeatureId::Clipboard,
             FeatureIn::Calendar(_) => FeatureId::Calendar,
             FeatureIn::Tray(_) => FeatureId::Tray,
+            FeatureIn::Notifications(_) => FeatureId::Notifications,
             #[cfg(debug_assertions)]
             FeatureIn::Demo(_) => FeatureId::Demo,
             #[cfg(debug_assertions)]
@@ -126,6 +133,7 @@ pub enum FeatureOut {
     Clipboard(ClipboardOut),
     Calendar(CalendarOut),
     Tray(TrayOut),
+    Notifications(NotificationsOut),
     #[cfg(test)]
     Test {
         from: FeatureId,
@@ -141,6 +149,7 @@ impl FeatureOut {
             FeatureOut::Clipboard(_) => FeatureId::Clipboard,
             FeatureOut::Calendar(_) => FeatureId::Calendar,
             FeatureOut::Tray(_) => FeatureId::Tray,
+            FeatureOut::Notifications(_) => FeatureId::Notifications,
             #[cfg(test)]
             FeatureOut::Test { from, .. } => *from,
         }
@@ -309,6 +318,7 @@ pub fn registry() -> Vec<Rc<dyn Feature>> {
         Rc::new(clipboard::Clipboard::new()),
         Rc::new(calendar::Calendar::new()),
         Rc::new(tray::Tray::new()),
+        Rc::new(notifications::Notifications::new()),
     ];
     #[cfg(debug_assertions)]
     let features = if demo::is_enabled() {
@@ -335,6 +345,7 @@ pub fn registry_with_demo(on_fill: Rc<dyn Fn(HomeSlot, bool)>) -> Vec<Rc<dyn Fea
         Rc::new(clipboard::Clipboard::new()),
         Rc::new(calendar::Calendar::new()),
         Rc::new(tray::Tray::new()),
+        Rc::new(notifications::Notifications::new()),
     ];
     if demo::is_enabled() {
         [

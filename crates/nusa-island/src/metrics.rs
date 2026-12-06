@@ -66,6 +66,7 @@ pub enum View {
     PrompterVoice,
     Ai,
     Files,
+    Notifications,
     #[cfg(debug_assertions)]
     Demo,
 }
@@ -83,6 +84,7 @@ impl View {
         View::PrompterVoice,
         View::Ai,
         View::Files,
+        View::Notifications,
         #[cfg(debug_assertions)]
         View::Demo,
     ];
@@ -99,6 +101,7 @@ impl View {
             View::Tray => (pt_px(449.0), pt_px(122.0)),
             View::Prompter | View::PrompterVoice => (pt_px(571.0), pt_px(253.0)),
             View::Ai | View::Files => (pt_px(500.0), pt_px(180.0)),
+            View::Notifications => (pt_px(500.0), pt_px(198.0)),
             #[cfg(debug_assertions)]
             View::Demo => (pt_px(500.0), pt_px(220.0)),
         };
@@ -124,6 +127,7 @@ impl View {
             View::PrompterVoice => "prompter-voice",
             View::Ai => "ai",
             View::Files => "files",
+            View::Notifications => "notifications",
             #[cfg(debug_assertions)]
             View::Demo => "demo",
         }
@@ -136,9 +140,9 @@ pub const GLASS_MIN_TOP_RATIO: f64 = 0.35;
 pub const GLASS_BOTTOM_ALPHA: f64 = 0.30;
 pub const GLASS_RIM_ALPHA: f64 = 0.16;
 
-/// Thanh tab nổi: viên nang 242 × 27 pt (302,5 × 33,75 px), cách đáy panel 10 pt (12,5 px), icon
-/// cách nhau 26,5 pt (33,125 px).
-pub const TABBAR_WIDTH: f64 = pt(242.0);
+/// Thanh tab nổi: viên nang 276 × 27 pt (345 × 33,75 px cho 8 tab cố định), cách đáy
+/// panel 10 pt (12,5 px), icon cách nhau 26,5 pt (33,125 px).
+pub const TABBAR_WIDTH: f64 = pt(276.0);
 pub const TABBAR_HEIGHT: f64 = pt(27.0);
 pub const TABBAR_GAP: f64 = pt(10.0);
 pub const TABBAR_ICON_STEP: f64 = pt(26.5);

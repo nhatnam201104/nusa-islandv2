@@ -104,7 +104,7 @@ async function resetLastViewToHome(run) {
     const view = P.session()?.debugState?.state?.view;
     if (view !== 'home') {
         const hasDemo = GLib.getenv('NUSA_DEMO') === '1';
-        const barWidth = hasDemo ? 302.5 + 33.125 : 302.5;
+        const barWidth = hasDemo ? 345 + 33.125 : 345;
         const barLeft = CENTER_X - barWidth / 2;
         const homeX = barLeft + 6.25 + 33.125 / 2;
         // Đang ở `music` (241) hoặc màn khác: tính toạ độ Y thanh tab theo màn hiện tại.

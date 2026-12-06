@@ -17,7 +17,7 @@ readonly EXTENSION_FILES=(
     visibility.js revealPolicy.js revealController.js edgeBarrier.js panelClock.js panelDock.js
     panelSync.js featureRouter.js
     features/index.js features/media.js features/system.js features/clipboard.js
-    features/lockscreen.js features/calendar.js features/tray.js
+    features/lockscreen.js features/calendar.js features/tray.js features/notifications.js
 )
 
 log() { printf 'nusa-island: %s\n' "$*"; }
