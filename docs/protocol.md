@@ -18,7 +18,7 @@ Quyết định 11: pipe stdin/stdout, **mỗi dòng một object JSON**, có tr
 | `open` / `close` / `toggle` | `reason: "hover"\|"click"\|"key"` | Lệnh mở/đóng |
 | `dock` | `w`, `h` hoặc `null` | Ghép vào thanh (viên nang) hoặc về dạng dính mép |
 | `visible` | `on: bool` | Layer bị ẩn (overview/fullscreen): Rust về `hidden` ngay, **dừng mọi animation/timer**. Hiện lại thì vẫn ẩn, chờ `reveal` |
-| `reveal` | `on: bool`, `reason: "edge"\|"panel"\|"key"\|"activity"` | Extension quyết định hiện/ẩn dạng thu gọn theo quyết định 10 (rào áp lực, chuột rời 1 s). Rust chỉ vẽ, không tự đoán hover |
+| `reveal` | `on: bool`, `reason: "hover"\|"edge"\|"panel"\|"key"\|"activity"` | Extension quyết định hiện/ẩn dạng thu gọn theo quyết định 10 (giữ mép trên, rào áp lực, chuột rời 1 s). Rust chỉ vẽ, không tự đoán hover |
 | `home_slots` | `slots: string[]` | Đồng bộ danh sách & thứ tự các ô trên màn `Home` từ GSettings `home-slots` (`media`, `timer`, `mixer`, `meters`, `week`) |
 
 ### Rust → extension (stdout)
@@ -27,7 +27,7 @@ Quyết định 11: pipe stdin/stdout, **mỗi dòng một object JSON**, có tr
 |---|---|---|
 | `ready` | `proto: 1`, `version` | Bắt tay xong |
 | `state` | `expanded: bool`, `view` | Đổi trạng thái (cho log và phép đo) |
-| `activity` | `on: bool` | Có/không có activity cần hiện dạng thu gọn (nền chung T3–T4: mới nhất thắng) |
+| `activity` | `on: bool`, `kind?: "long"\|"short"` | Có/không có activity cần hiện dạng thu gọn (`kind` có mặt khi `on: true`: `"short"` tự hiện OSD, `"long"` không tự hiện; nền chung T3–T4: mới nhất thắng) |
 | `hover` | `on: bool` | Con trỏ vào/rời vùng nhận click của notch. Chỉ gửi khi đổi; về `hidden` thì tự gửi `false`. Extension dùng để đếm giờ ẩn (quyết định 10d) |
 | `glass` | `rect: [x,y,w,h,r]` hoặc `null` | Chỉ gửi khi panel **đã đứng yên** (S12) |
 | `home_slots` | `slots: string[]` | Lưu lại cấu hình các ô trên màn `Home` sau khi người dùng kéo-thả đổi chỗ hoặc ẩn/khôi phục widget |
@@ -108,12 +108,26 @@ Kế hoạch: Mốc 4 (`clipboard.*`).
 ### Extension → Rust (stdin — clipboard)
 
 <!-- clipboard:in -->
-Chưa có tin.
+| `t` | Trường | Ý nghĩa |
+|---|---|---|
+| `clipboard.copied` | `text: string` (UTF-8 khác rỗng, `<= 32 KiB`) | Văn bản vừa được copy vào `St.ClipboardType.CLIPBOARD` từ extension |
+| `clipboard.config` | `max_items: number` (`10..=1000`, mặc định `200`) | Đồng bộ giới hạn số mục chưa ghim từ GSettings `clipboard-max-items` |
+
+```json
+{"t":"clipboard.copied","text":"xin chào"}
+{"t":"clipboard.config","max_items":200}
+```
 
 ### Rust → extension (stdout — clipboard)
 
 <!-- clipboard:out -->
-Chưa có tin.
+| `t` | Trường | Ý nghĩa |
+|---|---|---|
+| `clipboard.write` | `text: string` | Yêu cầu extension ghi lại `text` vào `St.ClipboardType.CLIPBOARD` (kèm chặn vòng lặp 1 lần) |
+
+```json
+{"t":"clipboard.write","text":"xin chào"}
+```
 
 ---
 

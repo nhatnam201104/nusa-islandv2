@@ -62,6 +62,22 @@ export class PanelDock {
         return this._size;
     }
 
+    /** Vùng chữ nhật của viên nang khi ghép trên thanh, null nếu thanh ẩn hoặc chưa có allocation. */
+    get hoverRect() {
+        const {panelBox, primaryMonitor: monitor} = Main.layoutManager;
+        if (!monitor || !panelBox.visible || !this._slot?.has_allocation())
+            return null;
+        const geometry = this._capsuleGeometry();
+        if (!geometry)
+            return null;
+        return {
+            x: monitor.x + Math.round((monitor.width - DOCKED_PILL_WIDTH) / 2) + geometry.dx,
+            y: monitor.y + Math.max(0, geometry.dy),
+            w: DOCKED_PILL_WIDTH,
+            h: Math.round(geometry.height),
+        };
+    }
+
     /** Notch mở rộng thì panel bám mép trên, không dịch theo thanh. */
     setExpanded(isExpanded) {
         this._isExpanded = isExpanded;

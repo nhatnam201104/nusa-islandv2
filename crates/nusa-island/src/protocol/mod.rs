@@ -13,7 +13,8 @@ mod core;
 use std::fmt;
 
 pub use self::core::{
-    DockSize, GlassRect, LogLevel, Monitor, OpenReason, Outbound, RevealReason, encode_line,
+    ActivityKindWire, DockSize, GlassRect, LogLevel, Monitor, OpenReason, Outbound, RevealReason,
+    encode_line,
 };
 use crate::feature::{FeatureIn, FeatureOut, HomeSlot, clipboard, media, system};
 

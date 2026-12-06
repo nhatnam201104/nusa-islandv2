@@ -33,19 +33,32 @@ export default class NusaIslandExtension extends Extension {
                 hideDelayMs: settings.get_int('hide-delay'),
                 cooldownMs: settings.get_int('reveal-cooldown'),
                 glass: settings.get_boolean('glass'),
+                hoverExpand: settings.get_boolean('hover-expand'),
+                hoverRevealDelayMs: settings.get_int('hover-reveal-delay'),
+                hoverExpandDelayMs: settings.get_int('hover-expand-delay'),
             },
             settings,
             log,
         });
         this._settings = settings;
-        this._glassChangedId = settings.connect('changed::glass',
-            () => this._session?.setGlassEnabled(settings.get_boolean('glass')));
+        this._settingsSignalIds = [
+            settings.connect('changed::glass',
+                () => this._session?.setGlassEnabled(settings.get_boolean('glass'))),
+            settings.connect('changed::hover-expand',
+                () => this._session?.updateConfig({hoverExpand: settings.get_boolean('hover-expand')})),
+            settings.connect('changed::hover-reveal-delay',
+                () => this._session?.updateConfig({hoverRevealDelayMs: settings.get_int('hover-reveal-delay')})),
+            settings.connect('changed::hover-expand-delay',
+                () => this._session?.updateConfig({hoverExpandDelayMs: settings.get_int('hover-expand-delay')})),
+        ];
     }
 
     disable() {
-        if (this._glassChangedId)
-            this._settings.disconnect(this._glassChangedId);
-        this._glassChangedId = 0;
+        if (this._settings && this._settingsSignalIds) {
+            for (const id of this._settingsSignalIds)
+                this._settings.disconnect(id);
+        }
+        this._settingsSignalIds = [];
         this._settings = null;
         this._session?.destroy();
         this._session = null;

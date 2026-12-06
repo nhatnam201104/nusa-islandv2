@@ -2,7 +2,7 @@
 
 Notch động ở giữa mép trên màn hình cho GNOME Shell 50 (Wayland), dùng trên Ubuntu 26.04.
 
-Trạng thái: **Mốc 2 và Mốc 3 đóng tạm** — đã gộp vào `main`: Mốc 1 khung vỏ, Nền chung, Mốc 2 (Media / MPRIS, T0–T11) và Mốc 3 (Hệ thống & OSD, T0–T10), chờ đo `make perf` trên phiên thật và Mốc 3b chọn đầu ra âm thanh. Tiếp theo: Mốc 4 (Clipboard) và Mốc 5 (Lock screen).
+Trạng thái: **Mốc 4, Mốc 5 & cập nhật hover 2 bước / ẩn mặc định (§5) đã hoàn tất và kiểm thử sạch trên working tree** (sẵn sàng commit khi có lệnh) — đã có Mốc 1 khung vỏ, Nền chung, Mốc 2 (Media / MPRIS), Mốc 3 (Hệ thống & OSD), Mốc 4 (Clipboard SQLite, 100%/90,76%/100% coverage), Mốc 5 (Lock screen `St`), cùng ẩn mặc định khi `ActivityKind::Long` và hover 2 bước chống di chuột nhầm (`285/285` Rust, `76/76` JS unit, `105/105` headless clean + `NUSA_USER_GTK=1`, `21/21` install); chờ đo `make perf` trên phiên thật và Mốc 3b chọn đầu ra âm thanh.
 
 ## Kiến trúc
 

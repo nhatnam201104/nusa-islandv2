@@ -2,6 +2,7 @@
 // - edgeSteps: không có hidetopbar, extension tự dựng rào áp lực ở giữa mép trên.
 // - autohideSteps: có hidetopbar, rào của nó gọi thanh xuống và notch ghép vào thanh. Kèm thí nghiệm S14.
 
+import GLib from 'gi://GLib';
 import Meta from 'gi://Meta';
 import Shell from 'gi://Shell';
 
@@ -15,75 +16,184 @@ const COOLDOWN_MS = 500; // khoá reveal-cooldown mặc định
 const COLLAPSE_AFTER_LEAVE_MS = 400; // app.rs
 const TIMER_SLACK_MS = 600;
 
+function getSettings() {
+    return Main.extensionManager.lookup(P.PRODUCT)?.stateObj?.getSettings?.() ?? null;
+}
+
 /** @param {object} run Run trong extension.js */
 export async function edgeSteps(run) {
-    const reveal = await run.revealByPointer();
-    let probe = await run.probe('01-edge-revealed');
-    run.timing('edgeReveal', reveal);
-    run.check('edgePushReveals', reveal.ok && probe.session.reveal.reason === 'edge');
-    run.check('dockedInVisiblePanel', probe.session.dock !== null);
-    run.check('aroundNotchIsClickThrough', probe.pick.body !== 'notch' && probe.pick.outside !== 'notch');
+    const settings = getSettings();
+    const origHoverExpand = settings?.get_boolean('hover-expand') ?? true;
 
-    // Con trỏ đang ở trên viên nang: không ẩn.
-    run.pointer.moveTo(...P.screenPoint(P.PILL));
-    await run.sleep(HIDE_DELAY_MS + TIMER_SLACK_MS);
-    run.check('hoverKeepsRevealed', P.pickAt(P.PILL) === 'notch');
+    try {
+        // Giữ hover-expand=false lúc probe 01-edge-revealed (ngủ 700 ms) và hoverKeepsRevealed (1600 ms)
+        // để bước 2 (500 ms) không tự mở rộng trong lúc kiểm tra trạng thái thu gọn.
+        settings?.set_boolean('hover-expand', false);
 
-    run.moveAway();
-    const hide = await run.waitPick(P.PILL, false, HIDE_DELAY_MS * 3);
-    run.timing('hideAfterLeave', hide);
-    run.check('hidesAboutOneSecondAfterLeave', hide.ok && hide.ms >= HIDE_DELAY_MS - 100 &&
-        hide.ms <= HIDE_DELAY_MS + TIMER_SLACK_MS);
+        const reveal = await run.revealByPointer();
+        let probe = await run.probe('01-edge-revealed');
+        run.timing('edgeReveal', reveal);
+        run.check('edgePushReveals', reveal.ok && probe.session.reveal.reason === 'edge' &&
+            !probe.session.reveal.expanded);
+        run.check('dockedInVisiblePanel', probe.session.dock !== null);
+        run.check('aroundNotchIsClickThrough', probe.pick.body !== 'notch' && probe.pick.outside !== 'notch');
 
-    // Đẩy lại ngay trong cooldown: không hiện.
-    await run.pointer.pushTopEdge(run.centerX(), P.monitor().y);
-    run.check('cooldownBlocksImmediateReveal', !(await run.waitPick(P.PILL, true, 200)).ok);
-    run.moveAway();
-    await run.sleep(COOLDOWN_MS + 200);
-    run.check('revealsAfterCooldown', (await run.revealByPointer()).ok);
-    run.moveAway();
-    await run.waitPick(P.PILL, false, HIDE_DELAY_MS * 3);
+        // Con trỏ đang ở trên viên nang: giữ hiện thu gọn, không tự mở rộng khi hover-expand=false.
+        run.pointer.moveTo(...P.screenPoint(P.PILL));
+        await run.sleep(HIDE_DELAY_MS + TIMER_SLACK_MS);
+        run.check('hoverKeepsRevealed', P.pickAt(P.PILL) === 'notch' &&
+            !P.session().debugState.reveal.expanded);
 
-    // Giữ nút chuột (như kéo cửa sổ lên mép): không hiện.
-    await run.sleep(COOLDOWN_MS + 200);
-    run.pointer.moveTo(run.centerX(), P.monitor().y + 1);
-    run.pointer.button(true);
-    await run.pointer.pushTopEdge(run.centerX(), P.monitor().y);
-    const whileDragging = await run.waitPick(P.PILL, true, 300);
-    run.pointer.button(false);
-    run.check('pushWithButtonHeldIgnored', !whileDragging.ok);
-    run.moveAway();
-    await run.sleep(COOLDOWN_MS + 200);
+        run.moveAway();
+        const hide = await run.waitPick(P.PILL, false, HIDE_DELAY_MS * 3);
+        run.timing('hideAfterLeave', hide);
+        run.check('hidesAboutOneSecondAfterLeave', hide.ok && hide.ms >= HIDE_DELAY_MS - 100 &&
+            hide.ms <= HIDE_DELAY_MS + TIMER_SLACK_MS);
 
-    await expandAndRelease(run, '02');
+        // Đẩy lại ngay trong cooldown: không hiện.
+        await run.pointer.pushTopEdge(run.centerX(), P.monitor().y);
+        run.check('cooldownBlocksImmediateReveal', !(await run.waitPick(P.PILL, true, 200)).ok);
+        run.moveAway();
+        await run.sleep(COOLDOWN_MS + 200);
+        run.check('revealsAfterCooldown', (await run.revealByPointer()).ok);
+        run.moveAway();
+        await run.waitPick(P.PILL, false, HIDE_DELAY_MS * 3);
+
+        // Giữ nút chuột (như kéo cửa sổ lên mép): không hiện.
+        await run.sleep(COOLDOWN_MS + 200);
+        run.pointer.moveTo(run.centerX(), P.monitor().y + 1);
+        run.pointer.button(true);
+        await run.pointer.pushTopEdge(run.centerX(), P.monitor().y);
+        const whileDragging = await run.waitPick(P.PILL, true, 300);
+        run.pointer.button(false);
+        run.check('pushWithButtonHeldIgnored', !whileDragging.ok);
+        run.moveAway();
+        await run.sleep(COOLDOWN_MS + 200);
+
+        // Quy tắc 2 bước chống di chuột nhầm (hover-expand = true, 250 ms + 500 ms).
+        settings?.set_boolean('hover-expand', true);
+
+        // 1. Lướt nhanh qua vùng giữa mép trên (< 250 ms) → không kích hoạt Bước 1.
+        run.pointer.moveTo(...P.screenPoint(P.PILL));
+        await run.sleep(100);
+        run.moveAway();
+        await run.sleep(300);
+        run.check('topHoverBriefPassIgnored',
+            !P.session().debugState.reveal.revealed && P.pickAt(P.PILL) !== 'notch');
+
+        // 2. Giữ nút chuột khi di vào vùng giữa mép trên → không kích hoạt Bước 1.
+        run.pointer.moveTo(run.centerX(), P.monitor().y + 100);
+        run.pointer.button(true);
+        run.pointer.moveTo(...P.screenPoint(P.PILL));
+        await run.sleep(400);
+        const topHoverHeldRevealed = P.session().debugState.reveal.revealed || P.pickAt(P.PILL) === 'notch';
+        run.pointer.button(false);
+        run.moveAway();
+        await run.sleep(150);
+        run.check('topHoverWithButtonHeldIgnored', !topHoverHeldRevealed);
+
+        // 3. Giữ chuột liên tục ở giữa mép trên (>= 250 ms) → Bước 1 hiện thu gọn (reason === 'hover', !expanded).
+        run.pointer.moveTo(...P.screenPoint(P.PILL));
+        const step1 = await run.waitPick(P.PILL, true, 900);
+        run.timing('hoverStep1Reveal', step1);
+        run.check('hoverStep1RevealsCollapsed',
+            step1.ok &&
+            step1.ms >= 180 &&
+            P.session().debugState.reveal.reason === 'hover' &&
+            !P.session().debugState.reveal.expanded);
+
+        // 4. Tiếp tục giữ trên viên nang thu gọn (>= 500 ms) → Bước 2 mở rộng ra Home.
+        const step2StartUs = GLib.get_monotonic_time();
+        await run.waitFor(
+            () => P.session()?.debugState?.reveal?.expanded === true &&
+                P.session()?.debugState?.state?.view === 'home',
+            'step 2 hover expand to home',
+            1800,
+        );
+        const step2Body = await run.waitPick(P.BODY, true, 1000);
+        const step2Ms = P.msSince(step2StartUs);
+        run.timing('hoverStep2Expand', {ok: step2Body.ok, ms: step2Ms});
+        run.check('hoverStep2ExpandsHome',
+            step2Body.ok &&
+            step2Ms >= 400 &&
+            P.session().debugState.reveal.expanded === true &&
+            P.session().debugState.state.view === 'home');
+
+        // 5. Rời khỏi panel mở rộng → thu gọn (400 ms) không nảy lại (expandBlocked), rồi ẩn (1000 ms).
+        run.moveAway();
+        const leaveUs = GLib.get_monotonic_time();
+        await run.waitFor(() => !P.session()?.debugState?.reveal?.expanded, 'step 2 collapse after leave', 1500);
+        const collapsedStayed = !P.session().debugState.reveal.expanded &&
+            !P.session().debugState.reveal.expandBlocked;
+        const step2Hide = await run.waitPick(P.PILL, false, HIDE_DELAY_MS * 3);
+        const step2LeaveHideMs = P.msSince(leaveUs);
+        run.timing('hoverLeaveCollapseHideMs', step2LeaveHideMs);
+        run.check('hoverExpandedLeaveCollapsesThenHides',
+            collapsedStayed &&
+            step2Hide.ok &&
+            !P.session().debugState.reveal.revealed &&
+            step2LeaveHideMs >= COLLAPSE_AFTER_LEAVE_MS + HIDE_DELAY_MS - 150);
+
+        // 6. Tắt hover-expand → giữ trên viên nang thu gọn sau Bước 1 không tự mở rộng.
+        await run.sleep(COOLDOWN_MS + 200);
+        settings?.set_boolean('hover-expand', false);
+        run.pointer.moveTo(...P.screenPoint(P.PILL));
+        const hoverOnly = await run.waitPick(P.PILL, true, 900);
+        await run.sleep(850);
+        const stayedCollapsedOnly = hoverOnly.ok &&
+            P.session().debugState.reveal.revealed &&
+            P.session().debugState.reveal.reason === 'hover' &&
+            !P.session().debugState.reveal.expanded &&
+            P.pickAt(P.PILL) === 'notch' &&
+            P.pickAt(P.BODY) !== 'notch';
+        run.check('hoverExpandDisabledStaysCollapsed', stayedCollapsedOnly);
+        run.moveAway();
+        await run.waitPick(P.PILL, false, HIDE_DELAY_MS * 3);
+
+        settings?.set_boolean('hover-expand', true);
+        await run.sleep(COOLDOWN_MS + 200);
+
+        await expandAndRelease(run, '02');
+    } finally {
+        settings?.set_boolean('hover-expand', origHoverExpand);
+    }
 }
 
 /** @param {object} run */
 export async function autohideSteps(run) {
     const {panelBox} = Main.layoutManager;
-    await run.waitFor(() => P.session().debugState.dock === null, 'hidetopbar to hide the panel', 5000)
-        .catch(() => {});
-    run.check('noOwnBarrierWithHidetopbar', !P.session().debugState.hasEdgeBarrier);
+    const settings = getSettings();
+    const origHoverExpand = settings?.get_boolean('hover-expand') ?? true;
 
-    // S14: hai rào chồng nhau ở mép trên có cùng nhận hit không?
-    const s14 = createTestBarrier();
-    const reveal = await run.revealByPointer();
-    let probe = await run.probe('01-panel-revealed');
-    s14.destroy();
-    run.timing('s14', {testBarrierTriggered: s14.triggered, panelShown: probe.session.dock !== null});
-    run.timing('panelReveal', reveal);
-    run.check('panelSlideRevealsDockedNotch', reveal.ok && probe.session.dock !== null &&
-        probe.session.reveal.reason === 'panel');
+    try {
+        await run.waitFor(() => P.session().debugState.dock === null, 'hidetopbar to hide the panel', 5000)
+            .catch(() => {});
+        run.check('noOwnBarrierWithHidetopbar', !P.session().debugState.hasEdgeBarrier);
 
-    run.moveAway();
-    const conceal = await run.waitPick(P.PILL, false, 4000);
-    probe = await run.probe('02-panel-retreated');
-    run.timing('panelRetreatConceal', conceal);
-    run.check('panelRetreatConceals', conceal.ok && !probe.session.reveal.revealed);
-    run.timing('panelYAfterRetreat', panelBox.y);
+        // S14: hai rào chồng nhau ở mép trên có cùng nhận hit không?
+        settings?.set_boolean('hover-expand', false);
+        const s14 = createTestBarrier();
+        const reveal = await run.revealByPointer();
+        let probe = await run.probe('01-panel-revealed');
+        s14.destroy();
+        run.timing('s14', {testBarrierTriggered: s14.triggered, panelShown: probe.session.dock !== null});
+        run.timing('panelReveal', reveal);
+        run.check('panelSlideRevealsDockedNotch', reveal.ok && probe.session.dock !== null &&
+            probe.session.reveal.reason === 'panel');
 
-    await run.sleep(COOLDOWN_MS + 200);
-    await expandAndRelease(run, '03');
+        run.moveAway();
+        const conceal = await run.waitPick(P.PILL, false, 4000);
+        probe = await run.probe('02-panel-retreated');
+        run.timing('panelRetreatConceal', conceal);
+        run.check('panelRetreatConceals', conceal.ok && !probe.session.reveal.revealed);
+        run.timing('panelYAfterRetreat', panelBox.y);
+
+        settings?.set_boolean('hover-expand', true);
+        await run.sleep(COOLDOWN_MS + 200);
+        await expandAndRelease(run, '03');
+    } finally {
+        settings?.set_boolean('hover-expand', origHoverExpand);
+    }
 }
 
 // Mở rộng bằng click, đưa chuột xuống thân panel (ra khỏi thanh), rồi rời hẳn: thu gọn rồi ẩn.

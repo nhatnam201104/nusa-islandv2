@@ -37,6 +37,23 @@
       <summary>Ordered widgets shown on the Home tab</summary>
       <description>List and order of widget slots (media, timer, mixer, meters, week) kept on the Home view.</description>
     </key>
+    <key name="hover-expand" type="b">
+      <default>true</default>
+      <summary>Expand the collapsed notch after hovering</summary>
+      <description>Allow Step 2 dwell hover on the collapsed notch to open the expanded panel.</description>
+    </key>
+    <key name="hover-reveal-delay" type="i">
+      <range min="0" max="2000"/>
+      <default>250</default>
+      <summary>Dwell delay in top-center strip before revealing collapsed notch (ms)</summary>
+      <description>How long the pointer must stay in the top-center strip before Step 1 reveals the collapsed notch.</description>
+    </key>
+    <key name="hover-expand-delay" type="i">
+      <range min="0" max="3000"/>
+      <default>500</default>
+      <summary>Dwell delay on collapsed notch before expanding (ms)</summary>
+      <description>How long the pointer must stay on the collapsed notch before Step 2 expands the panel.</description>
+    </key>
 
     <!-- ====================================================================== -->
     <!-- Khoá GSettings của các feature (nền chung Ghi chú T8).                 -->

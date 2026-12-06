@@ -71,6 +71,13 @@ fn parses_visible_and_reveal() {
         Inbound::Visible { on: false }
     );
     assert_eq!(
+        parse_ok(r#"{"t":"reveal","on":true,"reason":"hover"}"#),
+        Inbound::Reveal {
+            on: true,
+            reason: RevealReason::Hover
+        }
+    );
+    assert_eq!(
         parse_ok(r#"{"t":"reveal","on":true,"reason":"edge"}"#),
         Inbound::Reveal {
             on: true,
@@ -255,8 +262,27 @@ fn encodes_state_and_activity() {
         v,
         serde_json::json!({"t":"state","expanded":true,"view":"home"})
     );
-    let v = decode(&encode_line(&Outbound::Activity { on: false }));
+    let v = decode(&encode_line(&Outbound::Activity {
+        on: false,
+        kind: None,
+    }));
     assert_eq!(v, serde_json::json!({"t":"activity","on":false}));
+    let v = decode(&encode_line(&Outbound::Activity {
+        on: true,
+        kind: Some(ActivityKindWire::Long),
+    }));
+    assert_eq!(
+        v,
+        serde_json::json!({"t":"activity","on":true,"kind":"long"})
+    );
+    let v = decode(&encode_line(&Outbound::Activity {
+        on: true,
+        kind: Some(ActivityKindWire::Short),
+    }));
+    assert_eq!(
+        v,
+        serde_json::json!({"t":"activity","on":true,"kind":"short"})
+    );
     let v = decode(&encode_line(&Outbound::Hover { on: true }));
     assert_eq!(v, serde_json::json!({"t":"hover","on":true}));
 }
@@ -303,7 +329,18 @@ fn outbound_roundtrips_through_serde() {
             expanded: false,
             view: "collapsed".into(),
         },
-        Outbound::Activity { on: true },
+        Outbound::Activity {
+            on: false,
+            kind: None,
+        },
+        Outbound::Activity {
+            on: true,
+            kind: Some(ActivityKindWire::Long),
+        },
+        Outbound::Activity {
+            on: true,
+            kind: Some(ActivityKindWire::Short),
+        },
         Outbound::Glass { rect: None },
         Outbound::HomeSlots {
             slots: vec!["media".into(), "meters".into()],
@@ -317,4 +354,12 @@ fn outbound_roundtrips_through_serde() {
         let back: Outbound = serde_json::from_str(encode_line(&m).trim_end()).unwrap();
         assert_eq!(back, m);
     }
+    let compat: Outbound = serde_json::from_str(r#"{"t":"activity","on":true}"#).unwrap();
+    assert_eq!(
+        compat,
+        Outbound::Activity {
+            on: true,
+            kind: None
+        }
+    );
 }

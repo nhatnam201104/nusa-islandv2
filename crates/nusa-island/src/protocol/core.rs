@@ -33,6 +33,7 @@ pub enum OpenReason {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RevealReason {
+    Hover,
     Edge,
     Panel,
     Key,
@@ -176,6 +177,13 @@ pub enum LogLevel {
     Error,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ActivityKindWire {
+    Long,
+    Short,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "t", rename_all = "snake_case")]
 pub enum Outbound {
@@ -190,6 +198,8 @@ pub enum Outbound {
     /// Có/không có nhạc hoặc sự kiện cần hiện dạng thu gọn (từ Mốc 2).
     Activity {
         on: bool,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        kind: Option<ActivityKindWire>,
     },
     /// Con trỏ vào/rời vùng nhận click của notch. Extension dùng để đếm giờ ẩn (quyết định 10d).
     Hover {

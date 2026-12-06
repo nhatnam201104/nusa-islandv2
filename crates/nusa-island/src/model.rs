@@ -7,7 +7,9 @@ use crate::activity::ActivityBoard;
 use crate::feature::{ActivityUpdate, FeatureId, HomeSlot};
 use crate::layout::{HomeLayout, Layer};
 use crate::metrics::{PanelSize, TABBAR_GAP, TABBAR_HEIGHT, TABBAR_WIDTH, View};
-use crate::protocol::{DockSize, GlassRect, Inbound, LogLevel, Outbound, PROTO_VERSION};
+use crate::protocol::{
+    ActivityKindWire, DockSize, GlassRect, Inbound, LogLevel, OpenReason, Outbound, PROTO_VERSION,
+};
 use crate::shape::{self, Outline, Rect};
 use crate::tabs::TabBar;
 
@@ -50,9 +52,10 @@ pub struct Model {
     collapsed_widths: [Option<f64>; FeatureId::COUNT],
     /// Feature đang giữ dạng thu gọn theo lần cập nhật/hết hạn activity gần nhất.
     collapsed_holder: Option<FeatureId>,
-    /// Lần cuối đã báo extension là có activity. So với cái này chứ không với bảng cũ, để hẹn giờ
-    /// tới trễ (entry đã quá hạn trước khi `expire`) vẫn báo tắt đúng một lần.
-    is_activity_reported: bool,
+    /// Lần cuối đã báo extension loại activity đang giữ (`None` = không có). So với cái này
+    /// chứ không với bảng cũ, để hẹn giờ tới trễ (entry đã quá hạn trước khi `expire`) vẫn báo
+    /// tắt đúng một lần, đồng thời báo chuyển `Long <-> Short`.
+    reported_activity: Option<ActivityKindWire>,
 }
 
 impl Default for Model {
@@ -74,7 +77,7 @@ impl Model {
             activity: ActivityBoard::new(),
             collapsed_widths: [None; FeatureId::COUNT],
             collapsed_holder: None,
-            is_activity_reported: false,
+            reported_activity: None,
         }
     }
 
@@ -182,9 +185,10 @@ impl Model {
     pub fn handle(self, msg: &Inbound) -> (Self, Vec<Outbound>) {
         match *msg {
             Inbound::Hello { proto, .. } => {
-                let activity = self
-                    .is_activity_reported
-                    .then_some(Outbound::Activity { on: true });
+                let activity = self.reported_activity.map(|kind| Outbound::Activity {
+                    on: true,
+                    kind: Some(kind),
+                });
                 (
                     self,
                     [Some(hello_reply(proto)), activity]
@@ -192,6 +196,15 @@ impl Model {
                         .flatten()
                         .collect(),
                 )
+            }
+            Inbound::Open {
+                reason: OpenReason::Hover,
+            } => {
+                if self.mode == Mode::Collapsed && self.is_hovered {
+                    self.with_mode(Mode::Expanded(self.last_view))
+                } else {
+                    (self, Vec::new())
+                }
             }
             Inbound::Open { .. } => self.with_mode(Mode::Expanded(self.last_view)),
             Inbound::Close { .. } => self.close(),
@@ -254,17 +267,24 @@ impl Model {
 
     fn with_activity(self, activity: ActivityBoard, now_ms: u64) -> (Self, Vec<Outbound>) {
         let holder = activity.holder(now_ms);
-        let is_on = holder.is_some();
-        let out = if is_on == self.is_activity_reported {
+        let next_kind = match activity.holder_is_short(now_ms) {
+            Some(true) => Some(ActivityKindWire::Short),
+            Some(false) => Some(ActivityKindWire::Long),
+            None => None,
+        };
+        let out = if next_kind == self.reported_activity {
             Vec::new()
         } else {
-            vec![Outbound::Activity { on: is_on }]
+            vec![Outbound::Activity {
+                on: next_kind.is_some(),
+                kind: next_kind,
+            }]
         };
         (
             Self {
                 activity,
                 collapsed_holder: holder,
-                is_activity_reported: is_on,
+                reported_activity: next_kind,
                 ..self
             },
             out,

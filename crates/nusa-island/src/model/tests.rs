@@ -343,19 +343,41 @@ mod activity {
         on: false,
         kind: ActivityKind::Long,
     };
-    const ON_MSG: Outbound = Outbound::Activity { on: true };
-    const OFF_MSG: Outbound = Outbound::Activity { on: false };
+    const LONG_MSG: Outbound = Outbound::Activity {
+        on: true,
+        kind: Some(ActivityKindWire::Long),
+    };
+    const SHORT_MSG: Outbound = Outbound::Activity {
+        on: true,
+        kind: Some(ActivityKindWire::Short),
+    };
+    const OFF_MSG: Outbound = Outbound::Activity {
+        on: false,
+        kind: None,
+    };
 
     #[test]
-    fn activity_message_is_sent_only_when_on_state_changes() {
+    fn activity_message_tracks_kind_transitions_without_duplicates() {
         let (m, out) = Model::new().activity(FeatureId::Media, LONG_ON, 0);
-        assert_eq!(out, [ON_MSG]);
+        assert_eq!(out, [LONG_MSG]);
+        // Another Long activity does not re-emit while kind remains Long.
+        let (m, out) = m.activity(FeatureId::Clipboard, LONG_ON, 5);
+        assert!(out.is_empty());
+        // Long -> Short emits Short.
         let short = update(true, ActivityKind::Short { ms: 1500 });
         let (m, out) = m.activity(FeatureId::System, short, 10);
-        assert!(out.is_empty(), "holder changed but activity stays on");
-        let (m, out) = m.activity(FeatureId::Media, OFF, 20);
+        assert_eq!(out, [SHORT_MSG]);
+        // Another Short does not re-emit while kind remains Short.
+        let (m, out) = m.activity(FeatureId::System, short, 15);
         assert!(out.is_empty());
-        let (m, out) = m.expire_activity(1510);
+        // Turning off covered Long keeps Short active without emitting.
+        let (m, out) = m.activity(FeatureId::Clipboard, OFF, 20);
+        assert!(out.is_empty());
+        // Short expiring back to underlying Long emits Long.
+        let (m, out) = m.expire_activity(1515);
+        assert_eq!(out, [LONG_MSG]);
+        // Turning off remaining Long emits Off.
+        let (m, out) = m.activity(FeatureId::Media, OFF, 1520);
         assert_eq!(out, [OFF_MSG]);
         let (_, out) = m.expire_activity(1600);
         assert!(out.is_empty(), "no repeated off");
@@ -396,7 +418,14 @@ mod activity {
         let (_, out) = m.handle(&hello(1));
         assert_eq!(out.len(), 2, "{out:?}");
         assert!(matches!(out[0], Outbound::Ready { .. }));
-        assert_eq!(out[1], ON_MSG);
+        assert_eq!(out[1], LONG_MSG);
+
+        let short = update(true, ActivityKind::Short { ms: 1500 });
+        let (m, _) = m.activity(FeatureId::System, short, 10);
+        let (_, out) = m.handle(&hello(1));
+        assert_eq!(out.len(), 2, "{out:?}");
+        assert!(matches!(out[0], Outbound::Ready { .. }));
+        assert_eq!(out[1], SHORT_MSG);
     }
 }
 
@@ -578,4 +607,58 @@ fn input_rects_grow_tab_bar_when_demo_tab_is_present() {
     assert_eq!(rects.len(), 2);
     assert_eq!(rects[1], tabs.rect(&Outline::expanded(View::Home)));
     assert!(rects[1].w > TABBAR_WIDTH);
+}
+
+#[test]
+fn open_hover_is_guarded_against_pipe_race_and_non_collapsed_modes() {
+    let open_hover = Inbound::Open {
+        reason: OpenReason::Hover,
+    };
+    let open_key = Inbound::Open {
+        reason: OpenReason::Key,
+    };
+
+    // Hidden + not hovered -> ignored.
+    let (m, out) = Model::new().handle(&open_hover);
+    assert_eq!(m.mode(), Mode::Hidden);
+    assert!(out.is_empty());
+
+    // Hidden even if pointer was somehow true -> ignored.
+    let (hovered_hidden, _) = Model::new().pointer(true);
+    let (m, out) = hovered_hidden.handle(&open_hover);
+    assert_eq!(m.mode(), Mode::Hidden);
+    assert!(out.is_empty());
+
+    // Collapsed + !is_hovered (pipe race after pointer left) -> ignored.
+    let (collapsed, _) = run(Model::new(), &[REVEAL]);
+    let (m, out) = collapsed.handle(&open_hover);
+    assert_eq!(m.mode(), Mode::Collapsed);
+    assert!(out.is_empty());
+
+    // Collapsed + is_hovered -> expands.
+    let (hovered_collapsed, _) = collapsed.pointer(true);
+    let (m, out) = hovered_collapsed.handle(&open_hover);
+    assert_eq!(m.mode(), Mode::Expanded(View::Home));
+    assert_eq!(out, vec![state(true, "home")]);
+
+    // Expanded + is_hovered -> no-op.
+    let (m, out) = m.handle(&open_hover);
+    assert_eq!(m.mode(), Mode::Expanded(View::Home));
+    assert!(out.is_empty());
+
+    // Reveal(false) clears hover -> subsequent Open(Hover) ignored.
+    let (m, _) = run(hovered_collapsed, &[CONCEAL]);
+    assert!(!m.is_hovered());
+    let (m, out) = m.handle(&open_hover);
+    assert_eq!(m.mode(), Mode::Hidden);
+    assert!(out.is_empty());
+
+    // Click and Key remain unconditional from Hidden and unhovered Collapsed.
+    let (m, out) = Model::new().handle(&open_key);
+    assert_eq!(m.mode(), Mode::Expanded(View::Home));
+    assert_eq!(out, vec![state(true, "home")]);
+
+    let (m, out) = collapsed.handle(&OPEN);
+    assert_eq!(m.mode(), Mode::Expanded(View::Home));
+    assert_eq!(out, vec![state(true, "home")]);
 }

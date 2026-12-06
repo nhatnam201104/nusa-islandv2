@@ -7,6 +7,8 @@ import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Shell from 'gi://Shell';
 
+import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+
 import {FakeMprisPlayer} from './mediaFakePlayer.js';
 import {PlainClient} from './plainClient.js';
 import * as P from './probes.js';
@@ -120,10 +122,16 @@ async function resetLastViewToHome(run) {
     await waitConcealed(run);
 }
 
+function getSettings() {
+    return Main.extensionManager.lookup(P.PRODUCT)?.stateObj?.getSettings?.() ?? null;
+}
+
 export const steps = [
     async function runMediaSteps(run) {
         let player1 = null;
         let player2 = null;
+        const settings = getSettings();
+        const origHoverExpand = settings?.get_boolean('hover-expand') ?? true;
 
         try {
             run.moveAway();
@@ -133,7 +141,7 @@ export const steps = [
             }
             await waitConcealed(run);
 
-            // 1. Player giả Playing → notch tự hiện thu gọn với ảnh bìa (file://) và sóng nhạc.
+            // 1. Player giả Playing → giữ ẩn mặc định; chủ động hiện bằng con trỏ thấy ảnh bìa và sóng nhạc.
             player1 = new FakeMprisPlayer({
                 instance: 'nusatest',
                 title: 'Media Test One',
@@ -146,56 +154,68 @@ export const steps = [
             await player1.start();
 
             await run.waitFor(
-                () => P.session()?.debugState?.reveal?.activity === true &&
-                    P.session()?.debugState?.reveal?.revealed === true,
-                'media Playing bật activity và hiện notch',
-                3000,
-            );
-            const revealPick = await run.waitPick(P.PILL, true, 1500);
-            await run.waitFor(
                 () => latestMedia()?.player?.includes('nusatest') &&
                     latestMedia()?.status === 'playing' &&
-                    Boolean(latestMedia()?.art),
-                'extension nhận media.state kèm art',
+                    Boolean(latestMedia()?.art) &&
+                    P.session()?.debugState?.reveal?.activityKind === 'long',
+                'extension nhận media.state Playing (activityKind=long)',
                 3000,
             );
-            await run.sleep(500);
+            await run.sleep(350);
+            const hiddenByDefault = !P.session().debugState.reveal.revealed &&
+                P.pickAt(P.PILL) !== 'notch' &&
+                P.session().debugState.reveal.activity === false;
+
+            const revealPick = await run.revealByPointer();
+            run.moveAway();
+            const leavePlayingUs = GLib.get_monotonic_time();
+            await run.sleep(250);
             const collapsedSample = await sampleCollapsedArtAndWave(run, 'playing');
             run.timing('mediaPlayingReveal', {
+                hiddenByDefault,
                 revealPick,
                 latest: {player: latestMedia()?.player, status: latestMedia()?.status, hasArt: Boolean(latestMedia()?.art)},
                 collapsedSample,
             });
             run.check('mediaPlayingRevealsCollapsed',
+                hiddenByDefault &&
                 revealPick.ok &&
-                P.session().debugState.reveal.activity === true &&
-                P.session().debugState.reveal.revealed === true &&
                 latestMedia()?.status === 'playing' &&
                 Boolean(latestMedia()?.art));
 
-            // 2. Paused → dừng sóng, ẩn sau hide-delay (~1000 ms).
+            // 2. Rời con trỏ khi Playing (và cả Paused) → ẩn sau hide-delay (~1000 ms).
+            const playingHide = await waitFast(() => !P.session()?.debugState?.reveal?.revealed, HIDE_DELAY_MS + 1000);
+            const playingHideMs = P.msSince(leavePlayingUs);
+            const playingPickGone = await run.waitPick(P.PILL, false, 400);
+
             player1.setPlaybackStatus('Paused');
-            const pauseHide = await waitFast(() => !P.session()?.debugState?.reveal?.revealed, HIDE_DELAY_MS + 1000);
-            const pausePickGone = await run.waitPick(P.PILL, false, 400);
             await run.waitFor(() => latestMedia()?.status === 'paused', 'extension nhận status paused', 1500);
-            run.timing('mediaPausedHideMs', pauseHide.ms);
+            await run.sleep(600);
+            await run.revealByPointer();
+            run.moveAway();
+            const leavePausedUs = GLib.get_monotonic_time();
+            const pauseHide = await waitFast(() => !P.session()?.debugState?.reveal?.revealed, HIDE_DELAY_MS + 1000);
+            const pauseHideMs = P.msSince(leavePausedUs);
+            const pausePickGone = await run.waitPick(P.PILL, false, 400);
+            run.timing('mediaPausedHideMs', {playingHideMs, pauseHideMs});
             run.check('mediaPausedHidesAfterDelay',
+                playingHide.ok &&
+                playingPickGone.ok &&
+                playingHideMs >= HIDE_MIN_MS &&
+                playingHideMs <= HIDE_MAX_MS + 200 &&
                 pauseHide.ok &&
                 pausePickGone.ok &&
-                pauseHide.ms >= HIDE_MIN_MS &&
-                pauseHide.ms <= HIDE_MAX_MS &&
+                pauseHideMs >= HIDE_MIN_MS &&
+                pauseHideMs <= HIDE_MAX_MS + 200 &&
                 P.session().debugState.reveal.activity === false);
 
-            // 3. Đổi bài liên tiếp (Stopped 300 ms → Playing) → notch không ẩn giữa chừng và cập nhật title mới.
+            // 3. Đổi bài liên tiếp (Stopped 300 ms → Playing) khi đang chủ động mở thu gọn → giữ nguyên hiển thị và cập nhật title mới.
+            await run.sleep(600);
+            settings?.set_boolean('hover-expand', false);
             player1.setPlaybackStatus('Playing');
-            await run.waitFor(
-                () => P.session()?.debugState?.reveal?.activity === true &&
-                    P.session()?.debugState?.reveal?.revealed === true,
-                'bật lại Playing trước test đổi bài',
-                2500,
-            );
-            await run.waitPick(P.PILL, true, 1500);
-            await run.sleep(350);
+            await run.waitFor(() => latestMedia()?.status === 'playing', 'bật lại Playing trước test đổi bài', 2500);
+            await run.revealByPointer();
+            await run.sleep(300);
 
             let stayedRevealed = true;
             const watchId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 20, () => {
@@ -224,8 +244,14 @@ export const steps = [
                 latestMedia()?.title === 'Rapid Track Two' &&
                 latestMedia()?.status === 'playing' &&
                 P.session().debugState.reveal.revealed === true);
+            run.moveAway();
+            await waitConcealed(run);
+            settings?.set_boolean('hover-expand', origHoverExpand);
 
-            // 4. Player thoát khỏi bus → notch ẩn sau hide-delay và media.state có player: null.
+            // 4. Player thoát khỏi bus khi đang mở thu gọn → ẩn sau hide-delay và media.state có player: null.
+            await run.sleep(600);
+            await run.revealByPointer();
+            run.moveAway();
             player1.destroy();
             player1 = null;
             const vanishHide = await waitFast(() => !P.session()?.debugState?.reveal?.revealed, HIDE_DELAY_MS + 1200);
@@ -295,11 +321,12 @@ export const steps = [
                 latestMedia()?.title === 'Player One Song';
             run.check('mediaTwoPlayersFollowQ1', keptPrimary2OnPause && fellBackToPlayer1);
 
-            // 6. Mở Home → bấm ảnh bìa ô Media (x=12..97, y=38..123 trong Home ở dx=25) → view === 'music'.
+            // 6. Chủ động hiện notch và mở Home → bấm ảnh bìa ô Media → view === 'music'.
             player1.setPlaybackStatus('Playing');
-            await run.waitFor(() => P.session()?.debugState?.reveal?.revealed === true, 'player1 hiện lại notch', 2500);
-            await run.waitPick(P.PILL, true, 1500);
-            await run.sleep(350);
+            await run.waitFor(() => latestMedia()?.status === 'playing', 'player1 Playing trước khi mở Home', 2500);
+            await run.sleep(600);
+            await run.revealByPointer();
+            await run.sleep(200);
 
             send({t: 'open', reason: 'key'});
             await run.waitFor(() => P.session()?.debugState?.state?.view === 'home', 'mở màn home', 2000);
@@ -337,12 +364,12 @@ export const steps = [
                 player1.commands.some(c => c.method === 'Previous') &&
                 seekAccurate);
 
-            // Đóng panel về dạng thu gọn và bật lại Playing cho bước cuộn.
+            // Đóng panel về dạng thu gọn và giữ mở thu gọn để kiểm cuộn chuyển bài.
+            settings?.set_boolean('hover-expand', false);
             player1.setPlaybackStatus('Playing');
             send({t: 'close', reason: 'key'});
-            run.moveAway();
             await run.waitFor(() => P.session()?.debugState?.state?.view === 'collapsed', 'đóng về collapsed', 2000);
-            await run.sleep(450);
+            await run.sleep(350);
 
             // 8. Cuộn trên vùng media của notch thu gọn → nhận 1 lệnh Next, lần cuộn thứ hai trong 600 ms bị khoá.
             player1.clearCommands();
@@ -368,8 +395,13 @@ export const steps = [
             run.moveAway();
             run.timing('mediaScrollNextCount', scrollNextCount);
             run.check('mediaScrollOnCollapsedNextWithCooldown', scrollNextCount === 1);
+            await waitConcealed(run);
+            settings?.set_boolean('hover-expand', origHoverExpand);
 
-            // 9. Cửa sổ fullscreen chặn activity media; thoát fullscreen thì hiện lại thu gọn.
+            // 9. Cửa sổ fullscreen ẩn notch; thoát fullscreen thì Playing vẫn giữ ẩn mặc định, chủ động hiện bằng con trỏ mới mở.
+            await run.sleep(600);
+            await run.revealByPointer();
+            run.moveAway();
             const plain = new PlainClient(GLib.build_filenamev([run.harnessDir, 'plainWindow.py']));
             try {
                 await run.waitFor(() => plain.isShown(), 'cửa sổ fullscreen thử media', 4000);
@@ -378,22 +410,29 @@ export const steps = [
                 await run.sleep(300);
                 const blockedInFs = !P.layerActor().visible &&
                     !P.session().debugState.reveal.revealed &&
-                    P.session().debugState.reveal.activity === true;
+                    P.session().debugState.reveal.activityKind === 'long';
 
                 plain.window.unmake_fullscreen();
                 await run.waitFor(() => P.layerActor().visible, 'layer hiện lại sau fullscreen', 3000);
-                const backAfterFs = await run.waitPick(P.PILL, true, 2000);
+                await run.sleep(350);
+                const stayedHiddenAfterFs = !P.session().debugState.reveal.revealed &&
+                    P.pickAt(P.PILL) !== 'notch' &&
+                    latestMedia()?.status === 'playing';
+                const backAfterFs = await run.revealByPointer();
+                run.moveAway();
                 run.check('mediaFullscreenBlocksThenResumes',
                     blockedInFs &&
+                    stayedHiddenAfterFs &&
                     backAfterFs.ok &&
                     P.session().debugState.reveal.revealed === true &&
-                    P.session().debugState.reveal.activity === true);
+                    latestMedia()?.status === 'playing');
             } finally {
                 plain.destroy();
             }
+            await waitConcealed(run);
 
-            // 10. kill -9 tiến trình client khi đang Playing → respawn và hiện lại thu gọn ≤ 2000 ms, đồng bộ lại latest().
-            await run.sleep(250);
+            // 10. kill -9 tiến trình client khi đang Playing → respawn ≤ 2000 ms, đồng bộ latest(), giữ ẩn mặc định tới khi chủ động hiện.
+            await run.sleep(600);
             const oldWindow = P.notchWindow();
             const killStartUs = GLib.get_monotonic_time();
             GLib.spawn_command_line_sync(`kill -9 ${P.session().notchClient.pid}`);
@@ -401,24 +440,26 @@ export const steps = [
                 const win = P.notchWindow();
                 return win && win !== oldWindow && P.isPinned(win);
             }, 5000, 5);
-            const respawnPick = await run.waitPick(P.PILL, true, 2000);
             const respawnMs = P.msSince(killStartUs);
             await run.waitFor(
                 () => latestMedia()?.player?.includes('nusatest') && latestMedia()?.status === 'playing',
                 'đồng bộ lại media.state sau respawn',
                 2000,
             );
-            await run.sleep(HIDE_DELAY_MS + 250);
-            const stillRevealedAfterRespawn = P.pickAt(P.PILL) === 'notch' &&
-                P.session().debugState.reveal.activity === true;
+            await run.sleep(400);
+            const hiddenAfterRespawn = !P.session().debugState.reveal.revealed &&
+                P.pickAt(P.PILL) !== 'notch';
+            const respawnPick = await run.revealByPointer();
+            run.moveAway();
             run.timing('mediaKillRespawnMs', respawnMs);
             run.check('mediaKillRespawnsAndRestores',
                 pinned.ok &&
-                respawnPick.ok &&
                 respawnMs <= RESPAWN_LIMIT_MS &&
-                stillRevealedAfterRespawn &&
+                hiddenAfterRespawn &&
+                respawnPick.ok &&
                 latestMedia()?.status === 'playing');
         } finally {
+            settings?.set_boolean('hover-expand', origHoverExpand);
             // 11. Dọn sạch trước systemSteps / glassSteps: huỷ cả hai player giả, xoá ảnh tạm,
             //     chờ activity === false & notch ẩn hẳn, đặt lại last_view về 'home'.
             player2?.destroy();

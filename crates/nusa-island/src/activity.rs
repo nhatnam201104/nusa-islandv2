@@ -80,16 +80,26 @@ impl ActivityBoard {
 
     /// Feature đang giữ dạng thu gọn tại `now_ms`, bỏ qua entry đã quá hạn dù chưa `expire`.
     pub fn holder(&self, now_ms: u64) -> Option<FeatureId> {
+        self.holder_entry(now_ms).map(|(id, _)| id)
+    }
+
+    /// Trạng thái loại của activity đang giữ dạng thu gọn tại `now_ms`:
+    /// `Some(true)` nếu là `Short`, `Some(false)` nếu là `Long`, `None` nếu không có entry sống.
+    pub fn holder_is_short(&self, now_ms: u64) -> Option<bool> {
+        self.holder_entry(now_ms)
+            .map(|(_, e)| e.expires_at.is_some())
+    }
+
+    fn holder_entry(&self, now_ms: u64) -> Option<(FeatureId, Entry)> {
         FeatureId::ALL
             .iter()
             .copied()
             .filter_map(|id| {
                 self.entries[id.index()]
                     .filter(|e| e.is_live(now_ms))
-                    .map(|e| (e.seq, id))
+                    .map(|e| (id, e))
             })
-            .max_by_key(|&(seq, _)| seq)
-            .map(|(_, id)| id)
+            .max_by_key(|&(_, e)| e.seq)
     }
 
     /// Hạn gần nhất cần hẹn giờ, kể cả của loại ngắn đang bị che. `None`: không cần timer nào.

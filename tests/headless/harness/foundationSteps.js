@@ -119,32 +119,63 @@ export async function foundationSteps(run) {
     }
     await waitConcealed(run);
 
-    // 1. Activity dài bật khi notch ẩn → tự hiện dạng thu gọn, có nội dung demo trái/phải.
+    // 1. Activity dài (Long) giữ ẩn mặc định; chủ động hiện bằng con trỏ thấy màu Long, rời chuột thì ẩn lại sau hide-delay dù Long vẫn bật.
     send({t: 'demo.activity', kind: 'long', on: true});
-    const actReveal = await run.waitPick(P.PILL, true, 1500);
+    await run.sleep(350);
+    const longHiddenByDefault = !P.session().debugState.reveal.revealed &&
+        P.pickAt(P.PILL) !== 'notch' &&
+        P.session().debugState.reveal.activityKind === 'long' &&
+        P.session().debugState.reveal.activity === false;
+    run.check('longActivityHiddenByDefault', longHiddenByDefault);
+
     await run.sleep(500);
+    const ptrReveal = await run.revealByPointer();
+    run.moveAway();
+    const leaveLongUs = GLib.get_monotonic_time();
+    await run.sleep(250);
     const longColors = await sampleCollapsedColors(run, 'act-long');
-    run.timing('foundationLongActivity', {revealMs: actReveal.ms, colors: longColors});
+    const longHide = await waitFast(() => !P.session()?.debugState?.reveal?.revealed, HIDE_DELAY_MS + 1000);
+    const longHideMs = P.msSince(leaveLongUs);
+    const longPickGone = await run.waitPick(P.PILL, false, 400);
+    run.timing('foundationLongActivity', {revealMs: ptrReveal.ms, hideMs: longHideMs, colors: longColors});
+    run.check('longActivityShowsOnRevealAndHidesAfterLeave',
+        ptrReveal.ok &&
+        rgbClose(longColors.left, ORANGE) &&
+        rgbClose(longColors.right, GREEN) &&
+        longHide.ok &&
+        longPickGone.ok &&
+        longHideMs >= HIDE_DELAY_MS - HIDE_TOLERANCE_MS &&
+        longHideMs <= HIDE_DELAY_MS + 250);
+    send({t: 'demo.activity', kind: 'long', on: false});
+    await waitConcealed(run);
+
+    // 2. Activity ngắn (Short, 1500 ms) tự hiện ngay rồi ẩn sau hide-delay ±150 ms.
+    send({t: 'demo.activity', kind: 'short', on: true, ms: SHORT_ACTIVITY_MS});
+    const actReveal = await run.waitPick(P.PILL, true, 1500);
+    await run.sleep(450);
+    const shortOnlyColors = await sampleCollapsedColors(run, 'act-short-only');
+    await waitFast(() => !P.session()?.debugState?.reveal?.activity, SHORT_ACTIVITY_MS + 800);
+    const expiredUs = GLib.get_monotonic_time();
+    const hideDelay = await waitFast(() => !P.session()?.debugState?.reveal?.revealed, HIDE_DELAY_MS + 1000);
+    const shortHideMs = P.msSince(expiredUs);
+    const pickGone = await run.waitPick(P.PILL, false, 400);
+    run.timing('foundationActivityHideDelayMs', shortHideMs);
     run.check('activityRevealsCollapsedWithDemo',
         actReveal.ok &&
         P.session().debugState.reveal.reason === 'activity' &&
-        rgbClose(longColors.left, ORANGE) &&
-        rgbClose(longColors.right, GREEN));
-
-    // 2. Activity dài tắt → ẩn sau hide-delay ±50 ms.
-    send({t: 'demo.activity', kind: 'long', on: false});
-    const hideDelay = await waitFast(() => !P.session()?.debugState?.reveal?.revealed, HIDE_DELAY_MS + 1000);
-    const pickGone = await run.waitPick(P.PILL, false, 400);
-    run.timing('foundationActivityHideDelayMs', hideDelay.ms);
+        rgbClose(shortOnlyColors.left, BLUE) &&
+        rgbClose(shortOnlyColors.right, YELLOW));
     run.check('activityOffHidesAfterHideDelay',
         hideDelay.ok && pickGone.ok &&
-        hideDelay.ms >= HIDE_DELAY_MS - HIDE_TOLERANCE_MS &&
-        hideDelay.ms <= HIDE_DELAY_MS + HIDE_TOLERANCE_MS);
+        shortHideMs >= HIDE_DELAY_MS - HIDE_TOLERANCE_MS &&
+        shortHideMs <= HIDE_DELAY_MS + 200);
 
-    // 3. Activity ngắn 1500 ms đè activity dài → đổi nội dung ngắn, hết hạn trả lại dài, không ẩn giữa chừng.
+    // 3. Activity ngắn 1500 ms đè activity dài → tự hiện nội dung ngắn, hết hạn trả lại dài trong cửa sổ hide-delay rồi mới ẩn.
     send({t: 'demo.activity', kind: 'long', on: true});
+    await run.sleep(250);
+    const hiddenBeforeShort = !P.session().debugState.reveal.revealed && P.pickAt(P.PILL) !== 'notch';
+    send({t: 'demo.activity', kind: 'short', on: true, ms: SHORT_ACTIVITY_MS});
     await run.waitPick(P.PILL, true, 1500);
-    await run.sleep(450);
     let stayedRevealed = true;
     const watchId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 20, () => {
         if (!P.session()?.debugState?.reveal?.revealed || P.pickAt(P.PILL) !== 'notch')
@@ -154,29 +185,32 @@ export async function foundationSteps(run) {
     let shortColors = null;
     let restoredColors = null;
     try {
-        send({t: 'demo.activity', kind: 'short', on: true, ms: SHORT_ACTIVITY_MS});
         await run.sleep(550);
         shortColors = await sampleCollapsedColors(run, 'act-short');
-        await run.sleep(SHORT_ACTIVITY_MS);
+        await waitFast(() => !P.session()?.debugState?.reveal?.activity, SHORT_ACTIVITY_MS + 500);
+        await run.sleep(420);
         restoredColors = await sampleCollapsedColors(run, 'act-restored');
     } finally {
         GLib.source_remove(watchId);
     }
-    run.timing('foundationShortOverridesLong', {stayedRevealed, shortColors, restoredColors});
+    await waitConcealed(run);
+    run.timing('foundationShortOverridesLong', {hiddenBeforeShort, stayedRevealed, shortColors, restoredColors});
     run.check('shortActivityOverridesLongThenRestores',
+        hiddenBeforeShort &&
         stayedRevealed &&
         rgbClose(shortColors.left, BLUE) && rgbClose(shortColors.right, YELLOW) &&
-        rgbClose(restoredColors.left, ORANGE) && rgbClose(restoredColors.right, GREEN));
+        rgbClose(restoredColors.left, ORANGE) && rgbClose(restoredColors.right, GREEN) &&
+        !P.session().debugState.reveal.revealed);
     send({t: 'demo.activity', kind: 'long', on: false});
     await waitConcealed(run);
 
-    // 4. Activity khi fullscreen → không hiện; thoát fullscreen thì hiện.
+    // 4. Activity ngắn khi fullscreen → không hiện; thoát fullscreen thì hiện.
     const plain = new PlainClient(GLib.build_filenamev([run.harnessDir, 'plainWindow.py']));
     try {
         await run.waitFor(() => plain.isShown(), 'plain window for fullscreen activity');
         plain.window.make_fullscreen();
         await run.waitFor(() => !P.layerActor().visible, 'layer hidden in fullscreen', 3000);
-        send({t: 'demo.activity', kind: 'long', on: true});
+        send({t: 'demo.activity', kind: 'short', on: true, ms: 4000});
         await run.sleep(350);
         const hiddenInFs = !P.layerActor().visible &&
             !P.session().debugState.reveal.revealed &&
@@ -187,31 +221,31 @@ export async function foundationSteps(run) {
         run.check('activityBlockedInFullscreenThenShowsAfter',
             hiddenInFs && afterFs.ok && P.session().debugState.reveal.reason === 'activity');
     } finally {
-        send({t: 'demo.activity', kind: 'long', on: false});
+        send({t: 'demo.activity', kind: 'short', on: false});
         plain.destroy();
     }
     await waitConcealed(run);
 
-    // 5. Activity khi đang trong cooldown sau đẩy mép → vẫn hiện.
+    // 5. Activity ngắn khi đang trong cooldown sau đẩy mép → vẫn hiện.
     await run.sleep(600);
     await run.revealByPointer();
     run.moveAway();
     await waitFast(() => !P.session()?.debugState?.reveal?.revealed, 4000);
     const nowMs = GLib.get_monotonic_time() / 1000;
     const inCooldown = nowMs < P.session().debugState.reveal.cooldownUntil;
-    send({t: 'demo.activity', kind: 'long', on: true});
+    send({t: 'demo.activity', kind: 'short', on: true, ms: 2000});
     const cooldownReveal = await run.waitPick(P.PILL, true, 500);
     run.timing('foundationCooldownReveal', {inCooldown, revealMs: cooldownReveal.ms});
     run.check('activityRevealsDuringCooldown',
         inCooldown && cooldownReveal.ok && P.session().debugState.reveal.reason === 'activity');
-    send({t: 'demo.activity', kind: 'long', on: false});
+    send({t: 'demo.activity', kind: 'short', on: false});
     await waitConcealed(run);
 
     // 6. Bấm tab demo / tab Home, tab mờ, vùng click 268.5 px, và thời gian cross-fade.
     await tabbarAndFillSteps(run);
 
-    // 7. kill -9 tiến trình khi activity đang bật → respawn và hiện lại dạng thu gọn ≤ 2 s.
-    send({t: 'demo.activity', kind: 'long', on: true});
+    // 7. kill -9 tiến trình khi Short activity đang bật → respawn và hiện lại dạng thu gọn ≤ 2 s.
+    send({t: 'demo.activity', kind: 'short', on: true, ms: 4000});
     await run.waitPick(P.PILL, true, 1500);
     const oldWindow = P.notchWindow();
     const killStartUs = GLib.get_monotonic_time();
@@ -220,7 +254,7 @@ export async function foundationSteps(run) {
         const win = P.notchWindow();
         return win && win !== oldWindow && P.isPinned(win);
     }, 'respawn during activity', 5000);
-    send({t: 'demo.activity', kind: 'long', on: true});
+    send({t: 'demo.activity', kind: 'short', on: true, ms: 4000});
     const back = await run.waitPick(P.PILL, true, 1500);
     const respawnActivityMs = P.msSince(killStartUs);
     await run.sleep(HIDE_DELAY_MS + 250);
@@ -228,7 +262,7 @@ export async function foundationSteps(run) {
     run.timing('foundationCrashWithActivityMs', respawnActivityMs);
     run.check('crashWithActivityRespawnsWithinTwoSeconds',
         back.ok && respawnActivityMs <= RESPAWN_LIMIT_MS && stillRevealed);
-    send({t: 'demo.activity', kind: 'long', on: false});
+    send({t: 'demo.activity', kind: 'short', on: false});
     await waitConcealed(run);
 }
 

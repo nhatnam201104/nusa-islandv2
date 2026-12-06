@@ -34,6 +34,7 @@ fn board(steps: &[(FeatureId, ActivityUpdate, u64)]) -> ActivityBoard {
 fn empty_board_has_no_holder_and_no_timer() {
     let b = ActivityBoard::new();
     assert_eq!(b.holder(0), None);
+    assert_eq!(b.holder_is_short(0), None);
     assert_eq!(b.deadline(), None);
 }
 
@@ -41,6 +42,7 @@ fn empty_board_has_no_holder_and_no_timer() {
 fn long_activity_holds_without_a_timer() {
     let b = board(&[(MEDIA, long(true), 0)]);
     assert_eq!(b.holder(0), Some(MEDIA));
+    assert_eq!(b.holder_is_short(0), Some(false));
     assert_eq!(b.deadline(), None);
 }
 
@@ -48,11 +50,15 @@ fn long_activity_holds_without_a_timer() {
 fn short_covers_long_then_hands_back_when_it_expires() {
     let b = board(&[(MEDIA, long(true), 0), (SYSTEM, short(1500), 100)]);
     assert_eq!(b.holder(100), Some(SYSTEM));
+    assert_eq!(b.holder_is_short(100), Some(true));
     assert_eq!(b.deadline(), Some(1600));
     let b = b.expire(1599);
     assert_eq!(b.holder(1599), Some(SYSTEM));
+    assert_eq!(b.holder_is_short(1599), Some(true));
+    assert_eq!(b.holder_is_short(1600), Some(false));
     let b = b.expire(1600);
     assert_eq!(b.holder(1600), Some(MEDIA));
+    assert_eq!(b.holder_is_short(1600), Some(false));
     assert_eq!(b.deadline(), None);
 }
 
@@ -192,4 +198,16 @@ fn huge_times_do_not_overflow() {
 #[test]
 fn default_is_the_empty_board() {
     assert_eq!(ActivityBoard::default(), ActivityBoard::new());
+}
+
+#[test]
+fn holder_is_short_tracks_long_short_long_and_alone_expiry() {
+    let solo = board(&[(SYSTEM, short(500), 100)]);
+    assert_eq!(solo.holder_is_short(100), Some(true));
+    assert_eq!(solo.holder_is_short(600), None);
+
+    let stacked = board(&[(MEDIA, long(true), 0), (SYSTEM, short(500), 100)]);
+    assert_eq!(stacked.holder_is_short(100), Some(true));
+    assert_eq!(stacked.holder_is_short(600), Some(false));
+    assert_eq!(stacked.apply(MEDIA, off(), 600).holder_is_short(600), None);
 }

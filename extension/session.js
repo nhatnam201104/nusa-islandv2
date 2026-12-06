@@ -1,6 +1,9 @@
 // Một phiên notch: tiến trình Rust + layer ghim + đồng hồ + ghép thanh + ẩn/hiện (Mốc 1, T4–T5).
 // Mọi thành phần được tạo trong constructor và gỡ theo thứ tự ngược lại trong destroy().
 
+import Clutter from 'gi://Clutter';
+import Shell from 'gi://Shell';
+
 import {ExtensionState} from 'resource:///org/gnome/shell/misc/extensionUtils.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
@@ -13,11 +16,15 @@ import {NotchLayer} from './notchLayer.js';
 import {PanelClock} from './panelClock.js';
 import {PanelDock} from './panelDock.js';
 import {RevealController} from './revealController.js';
+import {isInTopCenterStrip, isPointInRect} from './revealPolicy.js';
 import {Visibility} from './visibility.js';
 
 const HIDETOPBAR_UUID = 'hidetopbar@mathieu.bidon.ca';
 // Bằng bề ngang notch thu gọn (COLLAPSED trong crates/nusa-island/src/metrics.rs, 232 pt @ 1,25×).
 const EDGE_BARRIER_WIDTH = 290;
+const BUTTON_MASK = Clutter.ModifierType.BUTTON1_MASK |
+    Clutter.ModifierType.BUTTON2_MASK |
+    Clutter.ModifierType.BUTTON3_MASK;
 
 export class NotchSession {
     /**
@@ -29,7 +36,7 @@ export class NotchSession {
      * @param {object} params.log
      */
     constructor({clientPath, config, settings = null, log}) {
-        this._config = config;
+        this._config = {...config};
         this._settings = settings;
         this._log = log;
         this._lastGlass = null;
@@ -37,6 +44,7 @@ export class NotchSession {
         this._edgeBarrier = null;
         this._isAutohidePanel = false;
         this._lastClientHomeSlots = null;
+        this._panelSignals = [];
         this._homeSlotsChangedId = settings
             ? settings.connect('changed::home-slots', () => this._sendHomeSlots())
             : 0;
@@ -76,6 +84,7 @@ export class NotchSession {
             if (ext.uuid === HIDETOPBAR_UUID)
                 this._syncAutohidePanel();
         });
+        this._attachTopHover();
         this._features = createFeatureRouter(FEATURES, {
             send: msg => this._client.send(msg),
             log,
@@ -105,6 +114,11 @@ export class NotchSession {
         this._glass.setEnabled(isEnabled);
     }
 
+    updateConfig(partial) {
+        this._config = {...this._config, ...partial};
+        this._reveal.updateConfig(partial);
+    }
+
     /** Trả instance của một feature phía extension theo tiền tố (cho Mốc 5 và headless). */
     feature(prefix) {
         return this._features.get(prefix);
@@ -124,6 +138,8 @@ export class NotchSession {
 
     destroy() {
         this._features.destroy();
+        this._panelSignals.forEach(([obj, id]) => obj.disconnect(id));
+        this._panelSignals = [];
         if (this._homeSlotsChangedId && this._settings)
             this._settings.disconnect(this._homeSlotsChangedId);
         this._homeSlotsChangedId = 0;
@@ -163,6 +179,68 @@ export class NotchSession {
 
     _isPanelShown() {
         return this._isAutohidePanel && this._dock.size !== null;
+    }
+
+    _attachTopHover() {
+        if (Main.panel) {
+            if (!Main.panel.reactive)
+                this._log.debug('Main.panel is not reactive; top hover events may be inactive');
+            this._panelSignals.push(
+                [Main.panel, Main.panel.connect('enter-event', (_a, event) => this._onPanelPointerEvent(event))],
+                [Main.panel, Main.panel.connect('motion-event', (_a, event) => this._onPanelPointerEvent(event))],
+                [Main.panel, Main.panel.connect('leave-event', (_a, event) => this._onPanelLeaveEvent(event))]
+            );
+        }
+        if (Main.layoutManager) {
+            this._panelSignals.push([
+                Main.layoutManager,
+                Main.layoutManager.connect('monitors-changed', () => this._reveal.topHover(false)),
+            ]);
+        }
+    }
+
+    _onPanelPointerEvent(event) {
+        let x;
+        let y;
+        let mods = 0;
+        if (typeof global?.get_pointer === 'function') {
+            [x, y, mods] = global.get_pointer();
+        } else if (typeof event?.get_coords === 'function') {
+            [x, y] = event.get_coords();
+        } else {
+            this._reveal.topHover(false);
+            return Clutter.EVENT_PROPAGATE;
+        }
+        this._evaluateTopHover(x, y, mods);
+        return Clutter.EVENT_PROPAGATE;
+    }
+
+    _onPanelLeaveEvent(event) {
+        const related = event?.get_related?.() ?? null;
+        if (related && Main.panel?.contains?.(related))
+            return this._onPanelPointerEvent(event);
+        this._reveal.topHover(false);
+        return Clutter.EVENT_PROPAGATE;
+    }
+
+    _evaluateTopHover(x, y, mods) {
+        if (!Main.layoutManager.panelBox?.visible || (this._isAutohidePanel && !this._isPanelShown())) {
+            this._reveal.topHover(false);
+            return;
+        }
+        if (Main.actionMode !== undefined && Main.actionMode !== Shell.ActionMode.NORMAL) {
+            this._reveal.topHover(false);
+            return;
+        }
+        if ((mods & BUTTON_MASK) !== 0) {
+            this._reveal.topHover(false);
+            return;
+        }
+        const hoverRect = this._dock.hoverRect;
+        const inEligibleStrip = hoverRect
+            ? isPointInRect(x, y, hoverRect)
+            : isInTopCenterStrip(x, y, Main.layoutManager.primaryMonitor, Main.panel?.height ?? 0);
+        this._reveal.topHover(inEligibleStrip);
     }
 
     _onDockChanged(size) {
@@ -226,7 +304,7 @@ export class NotchSession {
             this._glass.update(this._lastGlass);
             break;
         case 'activity':
-            this._reveal.activity(msg.on === true);
+            this._reveal.activity(msg.on === true, msg.kind ?? null);
             break;
         case 'home_slots':
             if (Array.isArray(msg.slots) && msg.slots.every(s => typeof s === 'string') && this._settings) {
