@@ -17,7 +17,8 @@ use crate::metrics::{pt, pt_i32, pt_px};
 
 const ROW_X: f64 = pt(10.0);
 const ROW_W: f64 = pt_px(151.0);
-const ROW_H: f64 = pt_px(25.0);
+pub(super) const MIXER_ROW_H: f64 = pt_px(25.0);
+const ROW_H: f64 = MIXER_ROW_H;
 const MASTER_Y: f64 = pt(29.5);
 const APPS_Y: f64 = pt(60.5);
 const APPS_SPACING: i32 = pt_i32(6.0);
@@ -41,6 +42,7 @@ const DRAG_THROTTLE_US: i64 = 40_000;
 struct RowState {
     node_id: Option<u32>,
     is_master: bool,
+    row_w: f64,
     volume: f64,
     muted: bool,
     dragging: bool,
@@ -49,8 +51,9 @@ struct RowState {
 }
 
 #[derive(Clone)]
-struct MixerRow {
-    root: gtk::Fixed,
+pub(super) struct MixerRow {
+    pub(super) root: gtk::Fixed,
+    row_w: f64,
     fill: gtk::Box,
     icon: gtk::Image,
     name_lbl: gtk::Label,
@@ -62,14 +65,18 @@ struct MixerRow {
 
 impl MixerRow {
     fn new(is_master: bool, handle: &SystemHandle) -> Self {
+        Self::new_with_width(is_master, ROW_W, handle)
+    }
+
+    pub(super) fn new_with_width(is_master: bool, row_w: f64, handle: &SystemHandle) -> Self {
         let root = gtk::Fixed::new();
-        root.set_size_request(ROW_W as i32, ROW_H as i32);
+        root.set_size_request(row_w.round() as i32, ROW_H as i32);
         root.set_hexpand(false);
         root.set_vexpand(false);
 
         let bg = make_box(&["mixer"]);
         bg.set_can_target(false);
-        place(&root, &bg, 0.0, 0.0, Some(ROW_W), Some(ROW_H));
+        place(&root, &bg, 0.0, 0.0, Some(row_w), Some(ROW_H));
 
         let fill = make_box(&["mixer-fill"]);
         fill.set_can_target(false);
@@ -94,13 +101,15 @@ impl MixerRow {
             Some(MUTE_HIT_SIZE),
         );
 
+        let name_w = (row_w - (ROW_W - NAME_W)).max(pt(40.0));
         let name_lbl = make_label("", &["t12", "w6"], 0.0, true);
         name_lbl.set_can_target(false);
-        place_text(&root, &name_lbl, NAME_X, TEXT_CY, NAME_W, TEXT_H);
+        place_text(&root, &name_lbl, NAME_X, TEXT_CY, name_w, TEXT_H);
 
+        let pct_x = (row_w - (ROW_W - PCT_X)).max(NAME_X);
         let pct_lbl = make_label("", &["t11", "w6", "dim"], 1.0, false);
         pct_lbl.set_can_target(false);
-        place_text(&root, &pct_lbl, PCT_X, TEXT_CY, PCT_W, TEXT_H);
+        place_text(&root, &pct_lbl, pct_x, TEXT_CY, PCT_W, TEXT_H);
 
         let slider_hit = make_box(&[]);
         slider_hit.set_cursor_from_name(Some("pointer"));
@@ -109,17 +118,19 @@ impl MixerRow {
             &slider_hit,
             SLIDER_HIT_X,
             0.0,
-            Some(ROW_W - SLIDER_HIT_X),
+            Some((row_w - SLIDER_HIT_X).max(1.0)),
             Some(ROW_H),
         );
 
         let state = Rc::new(RefCell::new(RowState {
             is_master,
+            row_w,
             ..RowState::default()
         }));
 
         let row = Self {
             root,
+            row_w,
             fill,
             icon,
             name_lbl,
@@ -167,7 +178,7 @@ impl MixerRow {
                     s.dragging = true;
                     s.drag_start_row_x = row_x;
                     s.last_sent_us = 0;
-                    Some((row_x / ROW_W).clamp(0.0, 1.0))
+                    Some(normalized_row_vol(row_x, s.row_w))
                 }
             }) else {
                 return;
@@ -188,7 +199,7 @@ impl MixerRow {
                 let Some(id) = s.node_id else {
                     return;
                 };
-                let vol = ((s.drag_start_row_x + offset_x) / ROW_W).clamp(0.0, 1.0);
+                let vol = normalized_row_vol(s.drag_start_row_x + offset_x, s.row_w);
                 s.volume = vol;
                 let cmd = if now_us.saturating_sub(s.last_sent_us) >= DRAG_THROTTLE_US {
                     s.last_sent_us = now_us;
@@ -218,7 +229,7 @@ impl MixerRow {
                 let Some(id) = s.node_id else {
                     return;
                 };
-                let vol = ((s.drag_start_row_x + offset_x) / ROW_W).clamp(0.0, 1.0);
+                let vol = normalized_row_vol(s.drag_start_row_x + offset_x, s.row_w);
                 s.volume = vol;
                 Some((vol, s.muted, volume_cmd(s.is_master, id, vol)))
             };
@@ -236,7 +247,7 @@ impl MixerRow {
         self.slider_hit.add_controller(drag);
     }
 
-    fn update_node(&self, node: Option<&AudioNode>) {
+    pub(super) fn update_node(&self, node: Option<&AudioNode>) {
         let is_dragging = {
             let mut s = self.state.borrow_mut();
             match node {
@@ -292,7 +303,7 @@ impl MixerRow {
         if muted || clamped <= 0.0 {
             self.fill.set_visible(false);
         } else {
-            let fill_w = (ROW_W * clamped).clamp(ROW_H, ROW_W);
+            let fill_w = (self.row_w * clamped).clamp(ROW_H.min(self.row_w), self.row_w);
             self.fill.set_size_request(fill_w.round() as i32, ROW_H as i32);
             self.fill.set_visible(true);
         }
@@ -352,19 +363,47 @@ fn apply_audio(
     handle: &SystemHandle,
 ) {
     master_row.update_node(audio.master.as_ref());
+    sync_app_rows(&audio.apps, ROW_W, apps_box, app_rows, handle, None);
+}
+
+pub(super) fn sync_app_rows(
+    apps: &[AudioNode],
+    row_w: f64,
+    apps_box: &gtk::Box,
+    app_rows: &Rc<RefCell<Vec<MixerRow>>>,
+    handle: &SystemHandle,
+    empty_text: Option<&str>,
+) {
+    if apps.is_empty() {
+        let already_synced = app_rows.borrow().is_empty()
+            && (empty_text.is_some() == apps_box.first_child().is_some());
+        if already_synced {
+            return;
+        }
+        while let Some(child) = apps_box.first_child() {
+            apps_box.remove(&child);
+        }
+        app_rows.borrow_mut().clear();
+        if let Some(text) = empty_text {
+            let empty_lbl = make_label(text, &["t12", "w5", "dim"], 0.5, false);
+            empty_lbl.set_margin_top(pt_i32(20.0));
+            apps_box.append(&empty_lbl);
+        }
+        return;
+    }
 
     let same_ids = {
         let rows = app_rows.borrow();
-        rows.len() == audio.apps.len()
+        rows.len() == apps.len()
             && rows
                 .iter()
-                .zip(&audio.apps)
+                .zip(apps)
                 .all(|(r, a)| r.state.borrow().node_id == Some(a.id))
     };
 
     if same_ids {
         let rows = app_rows.borrow();
-        for (row, app) in rows.iter().zip(&audio.apps) {
+        for (row, app) in rows.iter().zip(apps) {
             row.update_node(Some(app));
         }
         return;
@@ -373,14 +412,22 @@ fn apply_audio(
     while let Some(child) = apps_box.first_child() {
         apps_box.remove(&child);
     }
-    let mut next_rows = Vec::with_capacity(audio.apps.len());
-    for app in &audio.apps {
-        let row = MixerRow::new(false, handle);
+    let mut next_rows = Vec::with_capacity(apps.len());
+    for app in apps {
+        let row = MixerRow::new_with_width(false, row_w, handle);
         row.update_node(Some(app));
         apps_box.append(&row.root);
         next_rows.push(row);
     }
     *app_rows.borrow_mut() = next_rows;
+}
+
+fn normalized_row_vol(x: f64, row_w: f64) -> f64 {
+    if row_w > 0.0 {
+        (x / row_w).clamp(0.0, 1.0)
+    } else {
+        0.0
+    }
 }
 
 fn row_icon_name(node: &AudioNode) -> &str {

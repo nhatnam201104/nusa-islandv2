@@ -31,6 +31,19 @@ pub struct AudioNode {
     pub icon: Option<String>,
 }
 
+/// Thông tin một thiết bị đầu ra âm thanh từ `Gvc` (`get_sinks()` + `lookup_device_from_stream()`).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct AudioOutput {
+    pub id: u32,
+    pub name: String,
+    #[serde(default)]
+    pub origin: Option<String>,
+    #[serde(default)]
+    pub icon: Option<String>,
+    #[serde(default)]
+    pub active: bool,
+}
+
 /// Tin từ extension gửi vào feature `system`.
 #[derive(Debug, Clone, PartialEq)]
 pub enum SystemIn {
@@ -44,6 +57,7 @@ pub enum SystemIn {
     AudioState {
         master: Option<AudioNode>,
         apps: Vec<AudioNode>,
+        outputs: Vec<AudioOutput>,
     },
 }
 
@@ -55,6 +69,7 @@ pub enum AudioCmd {
     SetMute { muted: bool },
     SetStreamVolume { id: u32, volume: f64 },
     SetStreamMute { id: u32, muted: bool },
+    SetOutput { id: u32 },
 }
 
 /// Tin từ feature `system` gửi ra extension. Mỗi variant tự mang trường `"t"`.
@@ -96,6 +111,13 @@ impl SystemOut {
             cmd: AudioCmd::SetStreamMute { id, muted },
         }
     }
+
+    /// Tạo tin chọn thiết bị đầu ra âm thanh mặc định theo `id`.
+    pub fn set_output(id: u32) -> Self {
+        Self::AudioCmd {
+            cmd: AudioCmd::SetOutput { id },
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -116,6 +138,8 @@ struct WireAudioState {
     master: Option<AudioNode>,
     #[serde(default)]
     apps: Vec<AudioNode>,
+    #[serde(default)]
+    outputs: Vec<AudioOutput>,
 }
 
 /// Parse tin `system.<name>`. `value` là cả object JSON, kể cả trường `"t"`.
@@ -143,6 +167,7 @@ pub fn parse(name: &str, value: &serde_json::Value) -> Result<SystemIn, Protocol
             Ok(SystemIn::AudioState {
                 master: wire.master,
                 apps: wire.apps,
+                outputs: wire.outputs,
             })
         }
         _ => Err(ProtocolError::unknown_message(PREFIX, name)),
@@ -217,7 +242,7 @@ mod tests {
     #[test]
     fn parses_audio_state_with_master_apps_and_null_master() {
         let msg = parse_system(
-            r#"{"t":"system.audio_state","master":{"id":1,"name":"Speakers","volume":0.65,"muted":false,"icon":"audio-volume-medium-symbolic"},"apps":[{"id":12,"name":"Firefox","volume":1.25,"muted":true,"icon":"firefox"}]}"#,
+            r#"{"t":"system.audio_state","master":{"id":1,"name":"Speakers","volume":0.65,"muted":false,"icon":"audio-volume-medium-symbolic"},"apps":[{"id":12,"name":"Firefox","volume":1.25,"muted":true,"icon":"firefox"}],"outputs":[{"id":1,"name":"Speakers","origin":"Built-in Audio","icon":"audio-speakers-symbolic","active":true},{"id":2,"name":"Headphones"}]}"#,
         )
         .unwrap();
         assert_eq!(
@@ -237,14 +262,32 @@ mod tests {
                     muted: true,
                     icon: Some("firefox".into()),
                 }],
+                outputs: vec![
+                    AudioOutput {
+                        id: 1,
+                        name: "Speakers".into(),
+                        origin: Some("Built-in Audio".into()),
+                        icon: Some("audio-speakers-symbolic".into()),
+                        active: true,
+                    },
+                    AudioOutput {
+                        id: 2,
+                        name: "Headphones".into(),
+                        origin: None,
+                        icon: None,
+                        active: false,
+                    },
+                ],
             }
         );
 
+        // JSON cũ không có `outputs` vẫn parse thành công với `outputs: []`.
         assert_eq!(
             parse_system(r#"{"t":"system.audio_state","master":null,"apps":[]}"#),
             Ok(SystemIn::AudioState {
                 master: None,
                 apps: vec![],
+                outputs: vec![],
             })
         );
         assert_eq!(
@@ -252,6 +295,7 @@ mod tests {
             Ok(SystemIn::AudioState {
                 master: None,
                 apps: vec![],
+                outputs: vec![],
             })
         );
     }
@@ -298,6 +342,10 @@ mod tests {
             parse_system(r#"{"t":"system.audio_state","master":null,"apps":null}"#),
             Err(ProtocolError::Invalid(_))
         ));
+        assert!(matches!(
+            parse_system(r#"{"t":"system.audio_state","master":null,"apps":[],"outputs":null}"#),
+            Err(ProtocolError::Invalid(_))
+        ));
         assert_eq!(
             parse_system(r#"{"t":"system.unknown"}"#),
             Err(ProtocolError::unknown_message("system", "unknown"))
@@ -322,6 +370,10 @@ mod tests {
             (
                 SystemOut::set_stream_mute(12, true),
                 serde_json::json!({"t":"system.audio_cmd","cmd":"set_stream_mute","id":12,"muted":true}),
+            ),
+            (
+                SystemOut::set_output(2),
+                serde_json::json!({"t":"system.audio_cmd","cmd":"set_output","id":2}),
             ),
         ];
 

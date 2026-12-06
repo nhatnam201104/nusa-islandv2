@@ -242,10 +242,76 @@ async function runSystemScenario(run) {
             'app stream mute after respawn resync', 1500);
         run.check('systemCrashRespawnResyncsAudioState',
             backend.commands.some(c => c.type === 'mute' && c.id === 101));
+
+        // 7. Mốc 3b (View::MusicOutput): từ Home → tab Music → nút Loa → chọn đầu ra thứ 2 → "← Nhạc" → về Home & ẩn.
+        backend.resetCounters();
+        const hasDemo = GLib.getenv('NUSA_DEMO') === '1';
+        const barWidth = hasDemo ? 302.5 + 33.125 : 302.5;
+        const barLeft = 690 - barWidth / 2;
+        const pillW = barWidth - 12.5 - (hasDemo ? 7 : 6) * 33.125;
+        const musicTabX = barLeft + 6.25 + pillW + 33.125 / 2;
+        const homeTabY = 183 + 12.5 + 33.75 / 2;
+        await run.pointer.click(P.screenPoint({dx: musicTabX, dy: homeTabY}));
+        await run.waitFor(() => P.session()?.debugState?.state?.view === 'music',
+            'open music view for M3b output selection', 2000);
+        await run.sleep(MOTION_MS + 150);
+
+        await run.pointer.click(P.screenPoint({dx: 462 + 416.25, dy: 191.25}));
+        await run.waitFor(() => P.session()?.debugState?.state?.view === 'music-output',
+            'open View::MusicOutput via speaker button', 2000);
+        await run.sleep(MOTION_MS + 150);
+
+        const outputInk = await captureRegionHasInk(run, 462, 0, 456, 464, 'music-output');
+        // Hàng thiết bị đầu ra thứ 2 (`id: 2` "Nusa Headphones"): SCROLL_Y = 137.5, ROW_H = 48, SPACING = 8 → tâm dy = 217.5.
+        await run.pointer.click(P.screenPoint({dx: 462 + 200, dy: 217.5}));
+        await run.waitFor(() => backend.commands.some(c => c.type === 'output' && c.id === 2),
+            'set_output command for second output device', 2000);
+        const switchedToHeadphones = backend.control.defaultSink?.get_id?.() === 2;
+
+        // Chuyển nhanh sang tab "Ứng dụng" rồi bấm "← Nhạc" quay về View::Music.
+        await run.pointer.click(P.screenPoint({dx: 462 + 398.125, dy: 47.5}));
+        await run.sleep(200);
+        const outputAppsInk = await captureRegionHasInk(run, 462, 137.5, 426, 310, 'music-output-apps');
+
+        await run.pointer.click(P.screenPoint({dx: 462 + 61.25, dy: 47.5}));
+        await run.waitFor(() => P.session()?.debugState?.state?.view === 'music',
+            'return to View::Music via back pill', 2000);
+        await run.sleep(MOTION_MS + 150);
+
+        // Đặt lại last_view về 'home' rồi đóng và chờ ẩn hẳn.
+        const homeTabX = barLeft + 6.25 + 33.125 / 2;
+        const musicTabY = 241 + 12.5 + 33.75 / 2;
+        await run.pointer.click(P.screenPoint({dx: homeTabX, dy: musicTabY}));
+        await run.waitFor(() => P.session()?.debugState?.state?.view === 'home',
+            'reset view to home after M3b', 2000);
+        await run.sleep(MOTION_MS + 150);
+
+        send({t: 'close', reason: 'key'});
+        run.moveAway();
+        await run.sleep(MOTION_MS + 150);
+        send({t: 'reveal', on: false, reason: 'key'});
+        await waitConcealed(run, 3000);
+
+        run.check('systemMusicOutputSelection',
+            outputInk && outputAppsInk && switchedToHeadphones &&
+            backend.commands.some(c => c.type === 'output' && c.id === 2) &&
+            !P.session().debugState.reveal.revealed);
     } finally {
         backend.restore();
         settings?.set_boolean('system-takeover-osd', true);
         try {
+            const curView = P.session()?.debugState?.state?.view;
+            if (curView && curView !== 'home' && P.session()?.debugState?.state?.expanded) {
+                const hasDemo = GLib.getenv('NUSA_DEMO') === '1';
+                const barWidth = hasDemo ? 302.5 + 33.125 : 302.5;
+                const barLeft = 690 - barWidth / 2;
+                const homeTabX = barLeft + 6.25 + 33.125 / 2;
+                const panelH = curView === 'music-output' ? 464 : curView === 'music' ? 241 : 183;
+                await run.pointer.click(P.screenPoint({dx: homeTabX, dy: panelH + 12.5 + 33.75 / 2}));
+                await run.waitFor(() => P.session()?.debugState?.state?.view === 'home',
+                    'cleanup reset to home', 1500).catch(() => {});
+                await run.sleep(MOTION_MS + 100);
+            }
             send({t: 'close', reason: 'key'});
             run.moveAway();
             await run.sleep(MOTION_MS + 150);
